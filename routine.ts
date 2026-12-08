@@ -10,10 +10,10 @@
 // --no-customers  skips the Monday Customers refresh (--no-mapping also works)
 // --call <id>     analyzes just this call, even if it's old or already analyzed
 
-import { config, day, exists, isMondayInNewYork, load, log, newRunFolder, prompt, save } from "./lib/util.ts";
+import { config, day, exists, isMondayInNewYork, load, log, newRunFolder, save, template } from "./lib/util.ts";
 import { refreshCustomers } from "./steps/step_1_refresh_customers.ts";
-import { findNewCalls, getCall } from "./steps/step_2_find_new_calls.ts";
-import { gatherContext } from "./steps/step_3_gather_context.ts";
+import { findNewCalls, getCall, saveCallToNotion } from "./steps/step_2_find_new_calls.ts";
+import { gatherContext, saveContextPackToNotion } from "./steps/step_3_gather_context.ts";
 import { runAnalysis } from "./steps/step_4_run_analysis.ts";
 import { saveToNotion, type Saved } from "./steps/step_5_save_to_notion.ts";
 import { buildSlackRecap, postSlackRecap } from "./steps/step_6_slack_recap.ts";
@@ -27,7 +27,7 @@ async function run(dryRun: boolean, skipCustomers: boolean, onlyCallId?: string)
     await refreshCustomers(dryRun);
   }
 
-  // Step 2: Find new calls with the active pilots and get each transcript.
+  // Step 2: Find new calls with the active pilots, get each transcript, and insert the call in Notion.
   const pilots = onlyCallId ? config.pilots : config.pilots.filter((p) => p.active);
   const { newCalls, allCalls, alreadyAnalyzed } = await findNewCalls(pilots, onlyCallId);
   log(`Pilots: ${pilots.map((p) => p.name).join(", ")}. New calls: ${newCalls.length}.`);
@@ -35,10 +35,10 @@ async function run(dryRun: boolean, skipCustomers: boolean, onlyCallId?: string)
     throw new Error(`Call ${onlyCallId} not found for any pilot in the last 120 days.`);
   }
 
-  const analysisPrompt = prompt("step_4_run_analysis.md");
+  const analysisPrompt = template("step_4_run_analysis.md");
   const results: Saved[] = [];
 
-  for (const { id, pilot } of newCalls) {
+  for (const { id, pilot, pendingPageId } of newCalls) {
     if (alreadyAnalyzed(id)) log(`Note: ${id} is already in Customer Calls. Analyzing it again.`);
 
     const call = await getCall(id, pilot);
@@ -51,23 +51,26 @@ async function run(dryRun: boolean, skipCustomers: boolean, onlyCallId?: string)
     const dir = `${folder}/${id}`;
     save(dir, "transcript.txt", call.transcript);
 
-    // Step 3: Gather additional context and build the context pack.
+    const callPageId = await saveCallToNotion(call, dryRun, pendingPageId);
+
+    // Step 3: Gather additional context, build the context pack, and write it to the Notion call page.
     log("  gathering context (Salesforce, Notion, Slack, Linear)...");
     const { profile, slackHistory, contextPack } = await gatherContext(call, pilot, allCalls);
     save(dir, "slack.txt", slackHistory);
     save(dir, "context-pack.md", contextPack);
+    await saveContextPackToNotion(callPageId, contextPack, dryRun);
 
     // Step 4: Run analysis. Only signals whose quotes match the transcript are kept.
     log("  analyzing...");
-    const analysis = await runAnalysis(analysisPrompt.text, contextPack, call.transcript);
+    const analysis = await runAnalysis(analysisPrompt, contextPack, call.transcript);
     save(dir, "analysis.json", analysis);
     log(`  ${analysis.signals.length} signals, ${analysis.verified.length} verified. ${analysis.call_summary}`);
     for (const s of analysis.signals) {
       log(`  - ${s.priority} ${s.ambiguity} ${s.title}${analysis.verified.includes(s) ? "" : "  (quote not found, not saved)"}`);
     }
 
-    // Step 5: Save the call and its verified signals to Notion.
-    results.push(await saveToNotion(call, profile, analysis, contextPack, analysisPrompt.edited, dryRun));
+    // Step 5: Update the Customer Calls row with analysis results and save verified signals to Notion.
+    results.push(await saveToNotion(callPageId, call, profile, analysis, dryRun));
   }
 
   // Step 6: Build the Slack recap preview. Posting waits for the user's OK.

@@ -79,6 +79,24 @@ export async function createPage(databaseId: string, properties: Json, children:
 export const updatePage = (pageId: string, properties: Json) => notionApi("PATCH", `/v1/pages/${pageId}`, { properties });
 export const getPage = (pageId: string) => notionApi("GET", `/v1/pages/${pageId}`);
 
+// Replaces all top-level blocks on a page with `children` (chunked to Notion's 100-block limit).
+export async function replacePageBlocks(pageId: string, children: Json[]): Promise<void> {
+  let cursor: string | undefined;
+  const existingIds: string[] = [];
+  do {
+    const r = await notionApi("GET", `/v1/blocks/${pageId}/children?page_size=100${cursor ? "&start_cursor=" + cursor : ""}`);
+    for (const b of r.results) existingIds.push(b.id);
+    cursor = r.has_more ? r.next_cursor : undefined;
+  } while (cursor);
+
+  for (const id of existingIds) {
+    await notionApi("DELETE", `/v1/blocks/${id}`);
+  }
+  for (let i = 0; i < children.length; i += 100) {
+    await notionApi("PATCH", `/v1/blocks/${pageId}/children`, { children: children.slice(i, i + 100) });
+  }
+}
+
 // A page's content as markdown (headings, lists, paragraphs, quotes, code).
 export async function pageMarkdown(pageId: string): Promise<string> {
   const lines: string[] = [];
