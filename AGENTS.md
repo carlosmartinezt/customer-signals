@@ -10,9 +10,9 @@ This repo runs on [`agent-workflow`](https://github.com/carlosmartinezt/agent-wo
 
 ## Universal run loop
 1. Run `npx agent-workflow doctor`. Stop if any check fails.
-2. Start the requested workflow:
-   - Customer Signals routine: `npx agent-workflow start customer-signals`
-   - Software Factory: `npx agent-workflow start factory`
+2. Start the workflow:
+   - Default (when a Routine or user says "run what's on this repo" without naming a workflow): `npx agent-workflow start` (runs `customer-signals` automatically via `config.json`).
+   - Software Factory (only when explicitly requested): `npx agent-workflow start factory`
    (Add `--dry` to preview without writing to Notion, GitHub, or Slack.)
 3. Follow the JSON action printed by the CLI:
    - `RUN_LLM_STEP`: read `promptFile` and `inputPath`, write valid JSON with `requiredFields` to `outputPath`, then run `nextCommand` (`npx agent-workflow gate <step> <runId>`).

@@ -26,17 +26,11 @@ export async function publishPr(
     throw new Error("No git changes or commits ahead of origin/main. Implement the fix before calling publish.");
   }
 
-  // Deterministic smoke check: both entrypoints parse and load cleanly under Node.
-  for (const script of ["routine.ts", "factory/run.ts"]) {
-    try {
-      execFileSync(process.execPath, [script], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
-    } catch (e: any) {
-      // Usage exit code 2 is expected when called with no args; exit code 1 means syntax/import error.
-      if (e?.status !== 2) {
-        throw new Error(`Smoke check failed for ${script}: ${e?.stderr || e?.message}`);
-      }
-    }
-  }
+  // Deterministic smoke check: verify config, workflows, handlers, and prompts via agent-workflow doctor.
+  execFileSync(process.execPath, ["./node_modules/.bin/agent-workflow", "doctor"], {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+  });
 
   const diffStat = execFileSync("git", ["diff", "--stat", "origin/main"], { encoding: "utf8" }).trim();
 
