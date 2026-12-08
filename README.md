@@ -38,16 +38,11 @@ The Notion page **Customer Signals Routine** says when and how the routine runs.
 |     (steps/step_5_save_to_notion.ts)     Calls & Signals)   |
 |                            |                                |
 |                            v                                |
-|  6. Build Slack recap preview        --> prints preview     |
-|     (steps/step_6_slack_recap.ts)                           |
+|  6. Update Notion digest, 30-day      --> Notion (Customer    |
+|     archive & post Slack recap            Signals page & DB), |
+|     (steps/step_6_notion_digest.ts,       Slack (#customer-   |
+|      steps/step_6_slack_recap.ts)         signals)            |
 +-------------------------------------------------------------+
-                            |
-                            v
-                 User says OK  <-- only step for the user
-                            |
-                            v
-      routine.ts post  -->  posts to #customer-signals
-                            & saves the Slack link in Notion
 ```
 
 ## What each step does
@@ -88,16 +83,12 @@ Runs on Mondays only (unless `--no-customers` is passed, or run directly with `n
 
 ### Step 5: Save analysis results and signals to Notion (`steps/step_5_save_to_notion.ts`)
 - **Writes to Notion (Customer Calls)**: Updates the call row created in Step 2 with `Summary`, `Signals found`, `Signals posted`, `Model`, and `Analyzed at`. Setting `Analyzed at` marks the call as complete so future runs skip it.
-- **Writes to Notion (Customer Signals)**: Creates one row per verified signal (with `Signal`, `Customer`, `Priority`, `Ambiguity`, `Type`, `Model`, `Call` relation, and structured page body with quotes and links).
+- **Writes to Notion (Customer Signals)**: Creates one row per verified signal (with `Signal`, `Customer`, `Theme`, `Status: Active`, `Priority`, `Ambiguity`, `Type`, `Call` relation, and structured page body with quotes and links).
 
-### Step 6: Build Slack recap preview and post (`steps/step_6_slack_recap.ts`)
-- **During `routine.ts run`**:
-  - Groups saved calls that produced verified signals by customer, sorts signals by priority then ambiguity, and formats one top-level Slack message plus a numbered thread reply per customer.
-  - **Writes locally**: Saves `/tmp/customer-signals/<run>/recap.json` and prints the preview. Posts nothing to Slack.
-- **During `routine.ts post <run folder>` (after user says OK)**:
-  - **Writes to Slack**: Posts each customer's message and thread reply to `config.slackChannel` (`#customer-signals`).
-  - **Writes to Notion (Customer Calls)**: Updates each included call row with the `Slack recap` permalink.
-  - **Writes locally**: Saves `/tmp/customer-signals/<run>/posted.json` so the same run cannot be posted twice.
+### Step 6: Update Notion digest, archive old items, and post to Slack (`steps/step_6_notion_digest.ts`, `steps/step_6_slack_recap.ts`)
+- **Updates Notion digest**: Inserts newly analyzed calls at the top of the **Customer Signals** page under `Week of M/D` (most recent on top, skipping calls already on the page).
+- **30-day rolling archive**: Moves any `Week of M/D` section older than `config.archiveDays` (30 days) into its monthly `Archive MMM YYYY` subpage under Archive, and flips **Customer Signals** database rows older than 30 days from `Active` to `Archived`.
+- **Posts to Slack**: Groups calls by customer and posts one top-level message plus a numbered thread reply per customer to `config.slackChannel` (`#customer-signals`), saves the Slack permalink on each **Customer Calls** row, and writes `/tmp/customer-signals/<run>/posted.json` so a run cannot double-post (skipped on `--dry`).
 
 ## What's where
 
