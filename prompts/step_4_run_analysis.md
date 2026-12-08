@@ -42,6 +42,8 @@ Exclude vague dissatisfaction, ungrounded complaints, generic adoption concerns,
 - **Ambiguity:** Low when the experience and scope are clear; Mid when the experience is clear but one bounded product question remains—state that question. Exclude High when the experience itself is unclear or the opportunity depends on speculative assumptions. An unspecified implementation alone does not make a signal High.
 - **Suggested follow-up question (optional):** When a useful question could resolve a bounded uncertainty, particularly for a Mid-ambiguity signal, suggest one for a customer-facing teammate to ask. Do not imply it was already asked.
 - **Title:** One line, at most 12 words, that a busy reader understands without opening the signal. Describe the customer problem or outcome, not the solution.
+- **One liner:** One short sentence (at most 20 words) summarizing the customer experience and impact for the weekly digest page.
+- **Theme:** Pick the single best-matching theme from this fixed list (never invent a new theme): `BYOC & Networking`, `Security & Governance`, `Auth & Access Control`, `Git & Repo Sync`, `Deployment & Domains`, `Connectors & Integrations`, `Agent & IDE Reliability`, `Testing & Code Review`, `Collaboration & Reviews`, `Onboarding & Enablement`, `Billing & Pricing`, `Mobile & Preview`, or `Other` (only if none of the 12 fit).
 - **Priority:** P0 when it blocks the customer's main goal right now or the source shows a risk to the renewal or rollout. P1 when it is clear friction that hurts their work today. P2 when it is smaller, a nice to have, or early interest. Base it on the evidence in the source, not on account size. When unsure between two levels, pick the lower one.
 
 Combine repeated signals within the source. Use the bounded fields to help identify patterns across sources, but do not claim a cross-customer pattern or frequency without evidence. Zero signals is valid. Be concise and use simple English.
@@ -54,7 +56,7 @@ Quotes must be copied word for word from the transcript, from customer speakers 
 
 Reply with only a JSON object:
 {"call_summary":"one line, at most 15 words, on what this call was about for the customer",
- "signals":[{"title":"","priority":"P0|P1|P2","customer_goal_and_experience":"","sentiment":"","workflow_stage":"","signal_type":"","platform_opportunity":"","evidence":[{"quote":"","speaker":"","timestamp":"mm:ss"}],"ambiguity":"Low|Mid","ambiguity_question":"","follow_up_question":"","context_check":"what the context pack says about this (known issue, shipped, nothing found)","linear_url":"URL of the Linear issue in the context pack that covers this need, or empty"}],
+ "signals":[{"title":"","one_liner":"","theme":"","priority":"P0|P1|P2","customer_goal_and_experience":"","sentiment":"","workflow_stage":"","signal_type":"","platform_opportunity":"","evidence":[{"quote":"","speaker":"","timestamp":"mm:ss"}],"ambiguity":"Low|Mid","ambiguity_question":"","follow_up_question":"","context_check":"what the context pack says about this (known issue, shipped, nothing found)","linear_url":"URL of the Linear issue in the context pack that covers this need, or empty"}],
  "excluded":[{"topic":"","reason":""}]}
 Order signals from most to least important. "excluded" lists topics you considered and left out, with the reason.
 

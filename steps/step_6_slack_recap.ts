@@ -36,7 +36,6 @@ export function buildSlackRecap(results: Saved[]): RecapMessage[] {
       );
 
     const { acv, renewal } = calls[0];
-    const countPriority = (p: string) => signals.filter((s) => s.priority === p).length;
 
     const callLinks = calls
       .map((c) => `<${c.call.url}|${c.call.title}> (${shortDate(c.call.started, { month: "short", day: "numeric" })})`)
@@ -47,21 +46,11 @@ export function buildSlackRecap(results: Saved[]): RecapMessage[] {
       ...(renewal ? [`renews ${shortDate(renewal, { month: "short", year: "numeric" })}`] : []),
     ].join(", ");
 
-    const counts = [
-      `${signals.length} customer signals`,
-      ...["P0", "P1"]
-        .filter(countPriority)
-        .map((p) => `${countPriority(p)} ${p}${countPriority(p) > 1 ? "s" : ""}`),
-      `${signals.filter((s) => s.ambiguity === "Low").length} with low ambiguity`,
-    ].join(", ");
-
     const text = [
       `🛜 New Customer signals: ${callLinks}`,
       "",
       `*Client*: ${customer} (${clientDetails})`,
       `*Summary*: ${calls.map((c) => c.summary).join(" ")}`,
-      "",
-      counts,
     ].join("\n");
 
     const thread = signals
