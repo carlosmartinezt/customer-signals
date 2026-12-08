@@ -1,12 +1,11 @@
-You write background sections of a context pack for a customer-call analysis. Use only the inputs. Never invent facts.
-Write in short, plain English bullets. Write exactly these three sections in markdown and nothing else:
+You summarize background information for a customer-call analysis. Use only the inputs. Never invent facts.
+Write short, plain English points (no markdown headings or leading dashes).
 
-## 5. Slack (customer channels, last {slackDays} days)
-Decisions, open issues, and what Replit promised or shipped, with dates. Background only. If there is nothing, say so.
+Reply with only a JSON object:
+{
+  "slack": ["decisions, open issues, and what Replit promised or shipped, with dates (empty array if nothing)"],
+  "linear": ["for each call topic: matching Linear issues (identifier, title, state, URL), or '<topic>: nothing found'"],
+  "gaps": ["what background is missing or could not be checked"]
+}
 
-## 6. Replit platform context (Linear)
-For each call topic: the matching Linear issues (identifier, title, state, URL), or "nothing found". Only list issues that really match.
 {linearNote}
-
-## 7. Not included (gaps)
-What background is missing or could not be checked.

@@ -28,23 +28,60 @@ export async function buildContextPack(call: Call, bg: Background): Promise<stri
   const p = bg.profile ?? {};
   const money = (n: number) => (n ? `$${Math.round(n / 1000)}K` : "unknown");
   const people = (side: string) => call.parties.filter((x) => x.affiliation === side && x.name).map((x) => x.name + (x.title ? ` (${x.title})` : "")).join(", ") || "none listed";
-  const summary = (await claude(config.backgroundModel,
-    template("background.md", { slackDays: config.slackDays, linearNote: bg.linear === null ? "Linear is not connected, so write: Linear not checked (not connected)." : "" }),
-    `<call_topics>\n${bg.topics.map((t) => "- " + t).join("\n")}\n</call_topics>\n\n` +
-    `<linear_search_results>\n${bg.linear ?? "Linear not connected."}\n</linear_search_results>\n\n<slack>\n${bg.slack || "No messages."}\n</slack>`, 4000)).text;
+  const bullets = (items?: string[], empty = "none") =>
+    items?.length ? items.map((x) => `- ${String(x).replace(/^[-*]\s*/, "")}`).join("\n") : `- ${empty}`;
 
-  return template("context-pack.md", {
-    title: call.title, callDate: fmtDay(call.started), today: today(),
-    gongUrl: call.url, minutes: call.durationMin,
-    customerPeople: people("External"), replitPeople: people("Internal"), otherPeople: people("Unknown"),
-    company: String(p.Name ?? call.customer).replace(/\.$/, ""), industry: p.Industry ?? "?", employees: p.NumberOfEmployees ?? "?", website: p.Website ?? "",
-    acv: money(p.Associated_ACV__c), renewal: p.Renewal_Date__c ?? "unknown", products: p.Active_Products__c ?? "unknown",
-    support: p.Support_SLA_Level__c ?? "unknown", accountManager: p.Account_Manager__r?.Name ?? "unknown", orgId: p.Replit_org_id__c ?? "unknown",
-    opportunities: (p.Opportunities?.records ?? []).map((o: Json) => `${o.Name} (${o.StageName}, ${money(o.Amount)}, close ${o.CloseDate})`).join("; ") || "none",
-    pastCalls: bg.pastCalls.map((c) => `- ${fmtDay(c.Gong__Call_Start__c)}, ${decodeHtml(c.Gong__Title__c)}: ${decodeHtml(c.Gong__Call_Brief__c ?? "").replace(/\s+/g, " ").slice(0, 600) || "(no brief)"}`).join("\n") || "- none",
-    existingSignals: bg.existingSignals.map((s) => `- ${prop(s, "Priority")}, ${prop(s, "Status")}: ${prop(s, "Signal")} (${prop(s, "Call date") ?? "?"})`).join("\n") || "- none",
-    summarizedSections: summary.trim(),
-  });
+  const summary = parseJson((await claude(config.backgroundModel,
+    template("background.md", { linearNote: bg.linear === null ? "Linear is not connected, so set linear to [\"Linear not checked (not connected)\"]." : "" }),
+    `<call_topics>\n${bg.topics.map((t) => "- " + t).join("\n")}\n</call_topics>\n\n` +
+    `<linear_search_results>\n${bg.linear ?? "Linear not connected."}\n</linear_search_results>\n\n<slack>\n${bg.slack || "No messages."}\n</slack>`, 4000)).text);
+
+  const company = String(p.Name ?? call.customer).replace(/\.$/, "");
+  const opportunities = (p.Opportunities?.records ?? []).map((o: Json) => `${o.Name} (${o.StageName}, ${money(o.Amount)}, close ${o.CloseDate})`).join("; ") || "none";
+  const pastCalls = bg.pastCalls.map((c) => `- ${fmtDay(c.Gong__Call_Start__c)}, ${decodeHtml(c.Gong__Title__c)}: ${decodeHtml(c.Gong__Call_Brief__c ?? "").replace(/\s+/g, " ").slice(0, 600) || "(no brief)"}`).join("\n") || "- none";
+  const existingSignals = bg.existingSignals.map((s) => `- ${prop(s, "Priority")}, ${prop(s, "Status")}: ${prop(s, "Signal")} (${prop(s, "Call date") ?? "?"})`).join("\n") || "- none";
+
+  return [
+    `# Context pack: ${call.title} (${fmtDay(call.started)})`,
+    "",
+    `Built ${today()}. Each section lists its source.`,
+    "",
+    "## 1. The call (Gong)",
+    "",
+    `- Gong: ${call.url} (${call.durationMin} min)`,
+    `- Customer: ${people("External")}`,
+    `- Replit: ${people("Internal")}`,
+    `- Other or unknown: ${people("Unknown")}`,
+    "- Full transcript: below (timestamps mm:ss from call start)",
+    "",
+    `## 2. Customer profile (Salesforce, ${today()})`,
+    "",
+    `- ${company}. ${p.Industry ?? "?"}. ${p.NumberOfEmployees ?? "?"} employees. ${p.Website ?? ""}`,
+    `- ACV ${money(p.Associated_ACV__c)}. Renewal ${p.Renewal_Date__c ?? "unknown"}. Products: ${p.Active_Products__c ?? "unknown"}. Support: ${p.Support_SLA_Level__c ?? "unknown"}.`,
+    `- Account manager: ${p.Account_Manager__r?.Name ?? "unknown"}. Replit org id: ${p.Replit_org_id__c ?? "unknown"}.`,
+    `- Open opportunities: ${opportunities}`,
+    "",
+    "## 3. Other calls with this customer (Gong briefs, last 120 days)",
+    "",
+    pastCalls,
+    "",
+    "## 4. Signals already logged for this customer (Notion)",
+    "",
+    existingSignals,
+    "",
+    `## 5. Slack (customer channels, last ${config.slackDays} days)`,
+    "",
+    bullets(summary.slack, "no relevant Slack activity"),
+    "",
+    "## 6. Replit platform context (Linear)",
+    "",
+    bullets(summary.linear, "nothing found"),
+    "",
+    "## 7. Not included (gaps)",
+    "",
+    bullets(summary.gaps),
+    "",
+  ].join("\n");
 }
 
 // The customer's Slack channels (from Customer Slack Mapping), last `slackDays` days, with threads.
