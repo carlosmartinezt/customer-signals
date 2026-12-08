@@ -118,15 +118,32 @@ Runs on Mondays only (unless `--no-customers` is passed, or run directly with `n
 
 ## Commands
 
+### Nexus Chat / Routine mode (recommended, no Anthropic API key needed)
+
+In a Nexus chat or Routine, Replit AI Integrations (`AI_INTEGRATIONS_ANTHROPIC_BASE_URL`) is not available, so the Nexus agent runs the 3 `prompts/step_*.md` prompts itself while the TypeScript scripts handle all API calls, Notion writes, quote verification, and Slack posting. See `AGENTS.md` for the exact agent instructions.
+
+```
+node routine.ts step1 [--dry]
+node routine.ts step2 [--dry] [--call <gong id>]
+node routine.ts step3-fetch <run folder> <gong id>
+node routine.ts step3-save <run folder> <gong id>
+node routine.ts step4-verify <run folder> <gong id>
+node routine.ts step5 <run folder> <gong id>
+node routine.ts step6 <run folder>
+node routine.ts post <run folder>
+```
+
+### Direct mode (when Replit AI Integrations is available)
+
 ```
 node routine.ts run [--dry] [--no-customers] [--call <gong id>]
 node routine.ts post <run folder>
 node routine.ts customers [--dry]
 ```
 
-- `run` runs steps 1 through 6 and prints the Slack recap preview. It posts nothing to Slack.
+- `run` runs steps 1 through 6 in one command (requires `AI_INTEGRATIONS_ANTHROPIC_BASE_URL` and `AI_INTEGRATIONS_ANTHROPIC_API_KEY`) and prints the Slack recap preview. It posts nothing to Slack.
 - `post` posts the recap from a run to Slack and saves the permalink in Notion (**Customer Calls**), after the user says OK. It refuses dry runs and runs already posted.
-- `customers` only runs step 1 (refreshes the Notion **Customers** database). `mapping` and `--no-mapping` also still work as aliases.
+- `customers` (or `step1`) only runs step 1 (refreshes the Notion **Customers** database). `mapping` and `--no-mapping` also still work as aliases.
 - `--dry` saves nothing to Notion or Slack. `--call` analyzes one call, even if it was analyzed before.
 
 Each run writes to a folder under `/tmp/customer-signals/`: per call, the transcript, Slack history, context pack and analysis, plus `recap.json`.
@@ -135,7 +152,7 @@ Each run writes to a folder under `/tmp/customer-signals/`: per call, the transc
 
 - Node 22.18 or newer (or Node 22.6+ with `--experimental-strip-types`). `node routine.ts` runs TypeScript directly, with no build step and no packages.
 - A Replit workspace with these connections, used through the Replit connectors proxy (no API keys): Salesforce, Gong (`gong-oauth`), Slack, Notion. Linear is optional: without it, the context pack notes that Linear was not checked.
-- Replit AI Integrations (Anthropic) for the model calls.
+- For Direct mode (`routine.ts run`): Replit AI Integrations (Anthropic). For Nexus Chat / Routine mode: no Anthropic key or AI Integration is needed.
 
 ## Notes
 

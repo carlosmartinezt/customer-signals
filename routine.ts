@@ -1,33 +1,44 @@
 // Customer Signals routine.
 // Runs steps 1 through 6 in order, saving all outputs to a run folder under /tmp/customer-signals/.
-// See README.md for the full flow.
-//
-//   node routine.ts run [--dry] [--no-customers] [--call <gong id>]
-//   node routine.ts post <run folder>
-//   node routine.ts customers [--dry]
-//
-// --dry           saves nothing to Notion or Slack
-// --no-customers  skips the Monday Customers refresh (--no-mapping also works)
-// --call <id>     analyzes just this call, even if it's old or already analyzed
+// See README.md and AGENTS.md for both modes:
+//   - Direct mode (when AI_INTEGRATIONS_ANTHROPIC_BASE_URL is available):
+//       node routine.ts run [--dry] [--no-customers] [--call <gong id>]
+//   - Nexus Chat / Routine mode (zero API keys needed; the Nexus agent runs the 3 prompts/*.md):
+//       node routine.ts step1 [--dry]
+//       node routine.ts step2 [--dry] [--call <gong id>]
+//       node routine.ts step3-fetch <run folder> <gong id>
+//       node routine.ts step3-save <run folder> <gong id>
+//       node routine.ts step4-verify <run folder> <gong id>
+//       node routine.ts step5 <run folder> <gong id>
+//       node routine.ts step6 <run folder>
+//   - Posting after user says OK (both modes):
+//       node routine.ts post <run folder>
 
+import fs from "node:fs";
+import path from "node:path";
 import { config, day, exists, isMondayInNewYork, load, log, newRunFolder, save, template } from "./lib/util.ts";
 import { refreshCustomers } from "./steps/step_1_refresh_customers.ts";
-import { findNewCalls, getCall, saveCallToNotion } from "./steps/step_2_find_new_calls.ts";
-import { gatherContext, saveContextPackToNotion } from "./steps/step_3_gather_context.ts";
-import { runAnalysis } from "./steps/step_4_run_analysis.ts";
+import { findNewCalls, getCall, saveCallToNotion, type Call } from "./steps/step_2_find_new_calls.ts";
+import {
+  assembleContextPack,
+  fetchContextData,
+  gatherContext,
+  saveContextPackToNotion,
+} from "./steps/step_3_gather_context.ts";
+import { runAnalysis, verifyAnalysis } from "./steps/step_4_run_analysis.ts";
 import { saveToNotion, type Saved } from "./steps/step_5_save_to_notion.ts";
 import { buildSlackRecap, postSlackRecap } from "./steps/step_6_slack_recap.ts";
+
+// --- Direct mode (runs all 6 steps in one command when Replit AI Integrations is available) ---
 
 async function run(dryRun: boolean, skipCustomers: boolean, onlyCallId?: string) {
   const folder = newRunFolder();
   log(`Run folder: ${folder}${dryRun ? " (dry run: nothing is saved to Notion or Slack)" : ""}`);
 
-  // Step 1: Refresh Customers database in Notion (Mondays only).
   if (isMondayInNewYork() && !skipCustomers && !onlyCallId) {
     await refreshCustomers(dryRun);
   }
 
-  // Step 2: Find new calls with the active pilots, get each transcript, and insert the call in Notion.
   const pilots = onlyCallId ? config.pilots : config.pilots.filter((p) => p.active);
   const { newCalls, allCalls, alreadyAnalyzed } = await findNewCalls(pilots, onlyCallId);
   log(`Pilots: ${pilots.map((p) => p.name).join(", ")}. New calls: ${newCalls.length}.`);
@@ -53,14 +64,12 @@ async function run(dryRun: boolean, skipCustomers: boolean, onlyCallId?: string)
 
     const callPageId = await saveCallToNotion(call, dryRun, pendingPageId);
 
-    // Step 3: Gather additional context, build the context pack, and write it to the Notion call page.
     log("  gathering context (Salesforce, Notion, Slack, Linear)...");
     const { profile, slackHistory, contextPack } = await gatherContext(call, pilot, allCalls);
     save(dir, "slack.txt", slackHistory);
     save(dir, "context-pack.md", contextPack);
     await saveContextPackToNotion(callPageId, contextPack, dryRun);
 
-    // Step 4: Run analysis. Only signals whose quotes match the transcript are kept.
     log("  analyzing...");
     const analysis = await runAnalysis(analysisPrompt, contextPack, call.transcript);
     save(dir, "analysis.json", analysis);
@@ -69,11 +78,9 @@ async function run(dryRun: boolean, skipCustomers: boolean, onlyCallId?: string)
       log(`  - ${s.priority} ${s.ambiguity} ${s.title}${analysis.verified.includes(s) ? "" : "  (quote not found, not saved)"}`);
     }
 
-    // Step 5: Update the Customer Calls row with analysis results and save verified signals to Notion.
     results.push(await saveToNotion(callPageId, call, profile, analysis, dryRun));
   }
 
-  // Step 6: Build the Slack recap preview. Posting waits for the user's OK.
   const recap = buildSlackRecap(results);
   save(folder, "recap.json", { dryRun, messages: recap });
   if (!recap.length) return log("\nNo new signals. Quiet day, nothing to post.");
@@ -82,6 +89,111 @@ async function run(dryRun: boolean, skipCustomers: boolean, onlyCallId?: string)
   for (const m of recap) log(`${m.text}\n\nThread:\n${m.thread}\n\n----`);
   log(dryRun ? "\nDry run: nothing to post." : `\nAfter the user says OK, post with:\n  node routine.ts post ${folder}`);
 }
+
+// --- Nexus Chat / Routine mode (step-by-step commands, no Anthropic API key needed) ---
+
+async function step2(dryRun: boolean, onlyCallId?: string) {
+  const folder = newRunFolder();
+  log(`Run folder: ${folder}${dryRun ? " (dry run: nothing is saved to Notion or Slack)" : ""}`);
+
+  const pilots = onlyCallId ? config.pilots : config.pilots.filter((p) => p.active);
+  const { newCalls, allCalls, alreadyAnalyzed } = await findNewCalls(pilots, onlyCallId);
+  log(`Pilots: ${pilots.map((p) => p.name).join(", ")}. New calls: ${newCalls.length}.`);
+  if (onlyCallId && !newCalls.length) {
+    throw new Error(`Call ${onlyCallId} not found for any pilot in the last 120 days.`);
+  }
+
+  const calls: { id: string; customer: string; title: string; callPageId: string }[] = [];
+  for (const { id, pilot, pendingPageId } of newCalls) {
+    if (alreadyAnalyzed(id)) log(`Note: ${id} is already in Customer Calls. Analyzing it again.`);
+
+    const call = await getCall(id, pilot);
+    if (!call) {
+      log(`${id}: skipped (private, internal or no transcript)`);
+      continue;
+    }
+
+    const callPageId = await saveCallToNotion(call, dryRun, pendingPageId);
+    const dir = `${folder}/${id}`;
+    save(dir, "transcript.txt", call.transcript);
+    save(dir, "call.json", { call, pilot, callPageId });
+    calls.push({ id, customer: call.customer, title: call.title, callPageId });
+    log(`  ${day(call.started)}  ${call.customer}  ${call.title}  (${call.transcriptLines} lines) -> Notion page ${callPageId}`);
+  }
+
+  save(folder, "run.json", { dryRun, allCalls, calls });
+  log(`Saved ${calls.length} call(s) to ${folder}`);
+}
+
+async function step3Fetch(folder: string, callId: string) {
+  const dir = `${folder}/${callId}`;
+  const { allCalls } = load(folder, "run.json");
+  const { call, pilot } = load(dir, "call.json");
+  const topics = exists(dir, "topics.json") ? load(dir, "topics.json").topics ?? [] : [];
+
+  log(`Fetching context for ${call.customer} - ${call.title} (${topics.length} topics)...`);
+  const raw = await fetchContextData(call, pilot, allCalls, topics);
+  save(dir, "slack.txt", raw.slackHistory);
+  save(dir, "raw-context.json", raw);
+  log(`Saved ${dir}/raw-context.json (Linear: ${raw.linearResults === null ? "not connected" : "checked"}, Slack: ${raw.slackHistory.length} chars)`);
+}
+
+async function step3Save(folder: string, callId: string) {
+  const dir = `${folder}/${callId}`;
+  const { dryRun } = load(folder, "run.json");
+  const { call, callPageId } = load(dir, "call.json");
+  const raw = load(dir, "raw-context.json");
+  const summary = load(dir, "context-summary.json");
+
+  const contextPack = assembleContextPack(call, raw, summary);
+  save(dir, "context-pack.md", contextPack);
+  await saveContextPackToNotion(callPageId, contextPack, dryRun);
+  log(`Saved context pack to ${dir}/context-pack.md${dryRun ? " (dry run)" : ` and Notion page ${callPageId}`}`);
+}
+
+async function step4Verify(folder: string, callId: string) {
+  const dir = `${folder}/${callId}`;
+  const rawAnalysis = load(dir, "analysis-raw.json");
+  const transcript = fs.readFileSync(path.join(dir, "transcript.txt"), "utf8");
+
+  const analysis = verifyAnalysis(rawAnalysis, transcript, { model: "nexus-agent" });
+  save(dir, "analysis.json", analysis);
+  log(`${analysis.signals.length} signals, ${analysis.verified.length} verified. ${analysis.call_summary}`);
+  for (const s of analysis.signals) {
+    log(`  - ${s.priority} ${s.ambiguity} ${s.title}${analysis.verified.includes(s) ? "" : "  (quote not found, not saved)"}`);
+  }
+}
+
+async function step5Save(folder: string, callId: string) {
+  const dir = `${folder}/${callId}`;
+  const { dryRun } = load(folder, "run.json");
+  const { call, callPageId } = load(dir, "call.json") as { call: Call; callPageId: string };
+  const { profile } = load(dir, "raw-context.json");
+  const analysis = load(dir, "analysis.json");
+
+  const saved = await saveToNotion(callPageId, call, profile, analysis, dryRun);
+  save(dir, "saved.json", saved);
+  log(`Saved ${saved.signals.length} verified signal(s) to Notion for ${call.customer} - ${call.title}${dryRun ? " (dry run)" : ""}`);
+}
+
+async function step6Recap(folder: string) {
+  const { dryRun, calls } = load(folder, "run.json");
+  const results: Saved[] = [];
+  for (const c of calls) {
+    const dir = `${folder}/${c.id}`;
+    if (exists(dir, "saved.json")) results.push(load(dir, "saved.json"));
+  }
+
+  const recap = buildSlackRecap(results);
+  save(folder, "recap.json", { dryRun, messages: recap });
+  if (!recap.length) return log("\nNo new signals. Quiet day, nothing to post.");
+
+  log("\n===== Slack recap preview =====\n");
+  for (const m of recap) log(`${m.text}\n\nThread:\n${m.thread}\n\n----`);
+  log(dryRun ? "\nDry run: nothing to post." : `\nAfter the user says OK, post with:\n  node routine.ts post ${folder}`);
+}
+
+// --- Post to Slack after user approval ---
 
 async function post(folder: string) {
   const { dryRun, messages } = load(folder, "recap.json");
@@ -96,24 +208,48 @@ async function post(folder: string) {
   });
 }
 
+// --- CLI ---
+
 const [command, ...args] = process.argv.slice(2);
 const has = (flag: string) => args.includes(flag);
+const flagVal = (flag: string) => (has(flag) ? args[args.indexOf(flag) + 1] : undefined);
 
 try {
   if (command === "run") {
     const skipCustomers = has("--no-customers") || has("--no-mapping");
-    const onlyCallId = has("--call") ? args[args.indexOf("--call") + 1] : undefined;
-    await run(has("--dry"), skipCustomers, onlyCallId);
+    await run(has("--dry"), skipCustomers, flagVal("--call"));
   } else if (command === "post" && args[0]) {
     await post(args[0]);
-  } else if (command === "customers" || command === "mapping") {
+  } else if (command === "step1" || command === "customers" || command === "mapping") {
     await refreshCustomers(has("--dry"));
+  } else if (command === "step2") {
+    await step2(has("--dry"), flagVal("--call"));
+  } else if (command === "step3-fetch" && args[0] && args[1]) {
+    await step3Fetch(args[0], args[1]);
+  } else if (command === "step3-save" && args[0] && args[1]) {
+    await step3Save(args[0], args[1]);
+  } else if (command === "step4-verify" && args[0] && args[1]) {
+    await step4Verify(args[0], args[1]);
+  } else if (command === "step5" && args[0] && args[1]) {
+    await step5Save(args[0], args[1]);
+  } else if (command === "step6" && args[0]) {
+    await step6Recap(args[0]);
   } else {
     console.error(
       "Usage:\n" +
-      "  node routine.ts run [--dry] [--no-customers] [--call <gong id>]\n" +
-      "  node routine.ts post <run folder>\n" +
-      "  node routine.ts customers [--dry]",
+      "  Direct mode (requires Replit AI Integrations):\n" +
+      "    node routine.ts run [--dry] [--no-customers] [--call <gong id>]\n\n" +
+      "  Nexus Chat / Routine mode (no Anthropic API key needed):\n" +
+      "    node routine.ts step1 [--dry]\n" +
+      "    node routine.ts step2 [--dry] [--call <gong id>]\n" +
+      "    node routine.ts step3-fetch <run folder> <gong id>\n" +
+      "    node routine.ts step3-save <run folder> <gong id>\n" +
+      "    node routine.ts step4-verify <run folder> <gong id>\n" +
+      "    node routine.ts step5 <run folder> <gong id>\n" +
+      "    node routine.ts step6 <run folder>\n\n" +
+      "  Posting:\n" +
+      "    node routine.ts post <run folder>\n" +
+      "    node routine.ts customers [--dry]",
     );
     process.exit(2);
   }
