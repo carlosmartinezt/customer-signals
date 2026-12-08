@@ -44,9 +44,8 @@ Turns feedback in the Notion **Backlog** database (`config.notion.backlog`) into
 ## Commands
 
 ```bash
-node factory/run.ts step1 [--dry]
-node factory/run.ts clarify <run> <itemId> "<question>" [--dry]
-node factory/run.ts ready <run> <itemId> "<plan>" [--dry]
-node factory/run.ts claim <run> <itemId> [--dry]
-node factory/run.ts publish <run> <itemId> "<prTitle>" "<summary>" [--dry]
+npx agent-workflow doctor
+npx agent-workflow start factory [--dry]
+npx agent-workflow gate <stepId> <runId>
+npx agent-workflow next <runId>
 ```
