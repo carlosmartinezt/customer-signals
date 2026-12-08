@@ -76,7 +76,7 @@ export async function publishPr(
   ).trim();
 
   await N.updatePage(item.id, {
-    Status: N.select("PR Open"),
+    Status: N.status("PR Open"),
     PR: N.url(prUrl),
     Notes: N.text(summary),
   });

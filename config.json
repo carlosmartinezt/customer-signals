@@ -1,4 +1,12 @@
 {
+  "project": "customer-signals",
+  "defaultWorkflow": "customer-signals",
+  "workflowsDir": "workflows",
+  "runsDir": "/tmp/customer-signals-runs",
+  "scope": {
+    "allowed": [],
+    "protected": ["AGENTS.md", "config.json", "package.json", "package-lock.json"]
+  },
   "minAcv": 250000,
   "days": 7,
   "slackDays": 30,

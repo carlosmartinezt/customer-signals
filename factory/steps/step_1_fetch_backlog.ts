@@ -46,7 +46,7 @@ export async function fetchBacklog(dryRun: boolean): Promise<{
   // 1. Sync PR Open items against GitHub.
   const prOpenRows = await N.queryDatabase(backlogId, {
     property: "Status",
-    select: { equals: "PR Open" },
+    status: { equals: "PR Open" },
   });
 
   let syncedDone = 0;
@@ -57,14 +57,14 @@ export async function fetchBacklog(dryRun: boolean): Promise<{
     const state = getPrState(prUrl);
     if (state === "MERGED") {
       if (!dryRun) {
-        await N.updatePage(row.id, { Status: N.select("Done") });
+        await N.updatePage(row.id, { Status: N.status("Done") });
         await safeAddComment(row.id, `[Factory] PR merged (${prUrl}). Marked Done.`);
       }
       log(`Synced to Done: ${N.prop(row, "Title")} (${prUrl})`);
       syncedDone++;
     } else if (state === "CLOSED") {
       if (!dryRun) {
-        await N.updatePage(row.id, { Status: N.select("Won't Do") });
+        await N.updatePage(row.id, { Status: N.status("Won't Do") });
         await safeAddComment(row.id, `[Factory] PR closed without merging (${prUrl}). Marked Won't Do.`);
       }
       log(`Synced to Won't Do: ${N.prop(row, "Title")} (${prUrl})`);
@@ -72,13 +72,13 @@ export async function fetchBacklog(dryRun: boolean): Promise<{
     }
   }
 
-  // 2. Fetch Ready, Inbox, empty-status (treated as Inbox), and Needs Clarification items.
+  // 2. Fetch Ready, Inbox, Not started (treated as Inbox), and Needs Clarification items.
   const rows = await N.queryDatabase(backlogId, {
     or: [
-      { property: "Status", select: { equals: "Ready" } },
-      { property: "Status", select: { equals: "Inbox" } },
-      { property: "Status", select: { is_empty: true } },
-      { property: "Status", select: { equals: "Needs Clarification" } },
+      { property: "Status", status: { equals: "Ready" } },
+      { property: "Status", status: { equals: "Inbox" } },
+      { property: "Status", status: { equals: "Not started" } },
+      { property: "Status", status: { equals: "Needs Clarification" } },
     ],
   });
 
@@ -86,7 +86,8 @@ export async function fetchBacklog(dryRun: boolean): Promise<{
   for (const row of rows) {
     const title = String(N.prop(row, "Title") ?? "").trim();
     if (!title) continue;
-    const status = String(N.prop(row, "Status") ?? "Inbox");
+    const rawStatus = String(N.prop(row, "Status") ?? "Inbox");
+    const status = rawStatus === "Not started" ? "Inbox" : rawStatus;
     const [body, rawComments] = await Promise.all([
       N.pageMarkdown(row.id),
       N.listComments(row.id).catch(() => [] as Json[]),

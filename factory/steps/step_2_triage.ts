@@ -21,7 +21,7 @@ export async function markNeedsClarification(
   }
 
   await N.updatePage(item.id, {
-    Status: N.select("Needs Clarification"),
+    Status: N.status("Needs Clarification"),
     Notes: N.text(question),
   });
   await safeAddComment(item.id, `[Factory] Needs clarification:\n${question}`);
@@ -49,7 +49,7 @@ export async function markReady(
   }
 
   await N.updatePage(item.id, {
-    Status: N.select("Ready"),
+    Status: N.status("Ready"),
     Notes: N.text(plan),
   });
   await safeAddComment(item.id, `[Factory] Clear and ready to implement:\n${plan}`);

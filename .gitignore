@@ -1,2 +1,4 @@
+node_modules/
 runs/
-*.local.json
+*.log
+.DS_Store
