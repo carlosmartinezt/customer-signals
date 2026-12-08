@@ -1,13 +1,13 @@
 // Step 2: Find new calls, get their transcripts, and create each call row in Notion.
 //
-// Reads Gong calls synced to Salesforce for the active pilots, checks Notion (Customer Calls)
-// to skip calls that already have "Analyzed at" set, fetches the full metadata and
-// speaker-labeled transcript from Gong, and creates the Customer Calls row in Notion.
+// Reads Gong calls synced to Salesforce for all Customer accounts with ACV >= config.minAcv,
+// checks Notion (Customer Calls) to skip calls that already have "Analyzed at" set, fetches
+// the full metadata and speaker-labeled transcript from Gong, and creates the Customer Calls row.
 // If an unfinished row (no "Analyzed at") already exists from an earlier run, it is reused.
 
-import { gong, salesforce, soqlList } from "../lib/connections.ts";
+import { gong, salesforce } from "../lib/connections.ts";
 import * as N from "../lib/notion.ts";
-import { config, decodeHtml, sameAccount, type Json, type Pilot } from "../lib/util.ts";
+import { config, decodeHtml, type Json, type Pilot } from "../lib/util.ts";
 
 export type Call = {
   id: string;
@@ -28,12 +28,13 @@ export const isCustomerCall = (record: Json) =>
   !record.Gong__Is_Private__c &&
   (record.Gong__Call_Duration_sec__c ?? 0) >= 300;
 
-// Finds new calls in the last `config.days` days that are not yet analyzed in Customer Calls.
+// Finds new calls in the last `config.days` days for Customer accounts with ACV >= `config.minAcv`
+// that are not yet analyzed in Customer Calls.
 // A call counts as analyzed once its Customer Calls row has "Analyzed at" set.
-// When `onlyCallId` is passed, returns just that call (even if it is older or already analyzed).
-export async function findNewCalls(pilots: Pilot[], onlyCallId?: string) {
+// When `onlyCallId` is passed, returns just that call (even if older, below minAcv, or already analyzed).
+export async function findNewCalls(onlyCallId?: string) {
   const [recentCalls, callRows] = await Promise.all([
-    fetchRecentCallsFromSalesforce(pilots),
+    fetchRecentCallsFromSalesforce(onlyCallId),
     fetchExistingCallRowsFromNotion(),
   ]);
 
@@ -52,9 +53,14 @@ export async function findNewCalls(pilots: Pilot[], onlyCallId?: string) {
     alreadyAnalyzed: (id: string) => callRows.analyzedIds.has(id),
     newCalls: matchedCalls.map((c) => {
       const id = c.Gong__Call_ID__c as string;
+      const pilot: Pilot = {
+        name: c.Gong__Primary_Account__r?.Name || "Unknown customer",
+        salesforceId: c.Gong__Primary_Account__c,
+        active: true,
+      };
       return {
         id,
-        pilot: pilots.find((p) => sameAccount(p.salesforceId, c.Gong__Primary_Account__c))!,
+        pilot,
         // Reuse an unfinished Customer Calls row if a previous run stopped before Step 5.
         pendingPageId: callRows.pendingPageByGongId.get(id),
       };
@@ -135,14 +141,34 @@ export async function saveCallToNotion(
   return page.id;
 }
 
-// Gong calls with these pilot accounts from the last 120 days, newest first.
-async function fetchRecentCallsFromSalesforce(pilots: Pilot[]): Promise<Json[]> {
-  const accountIds = soqlList(pilots.map((p) => p.salesforceId));
+// Gong calls with Customer accounts (ACV >= config.minAcv) from the last 120 days, newest first.
+// When onlyCallId is given, fetches that call's account history regardless of minAcv.
+async function fetchRecentCallsFromSalesforce(onlyCallId?: string): Promise<Json[]> {
+  if (onlyCallId) {
+    const safeId = onlyCallId.replace(/'/g, "\\'");
+    const target = await salesforce(
+      `SELECT Gong__Primary_Account__c FROM Gong__Gong_Call__c WHERE Gong__Call_ID__c = '${safeId}' LIMIT 1`,
+    );
+    if (!target.length) return [];
+    const acctId = target[0].Gong__Primary_Account__c;
+    return salesforce(
+      `SELECT Gong__Call_ID__c, Gong__Title__c, Gong__Call_Start__c, Gong__Scope__c, Gong__Is_Private__c,
+              Gong__Call_Duration_sec__c, Gong__Primary_Account__c, Gong__Primary_Account__r.Name, Gong__Call_Brief__c
+       FROM Gong__Gong_Call__c
+       WHERE Gong__Primary_Account__c = '${acctId}'
+         AND Gong__Call_Start__c = LAST_N_DAYS:120
+       ORDER BY Gong__Call_Start__c DESC`,
+    );
+  }
+
+  const minAcv = Number(config.minAcv ?? 0);
+  const acvClause = minAcv > 0 ? `AND Gong__Primary_Account__r.Associated_ACV__c >= ${minAcv}` : "";
   return salesforce(
     `SELECT Gong__Call_ID__c, Gong__Title__c, Gong__Call_Start__c, Gong__Scope__c, Gong__Is_Private__c,
-            Gong__Call_Duration_sec__c, Gong__Primary_Account__c, Gong__Call_Brief__c
+            Gong__Call_Duration_sec__c, Gong__Primary_Account__c, Gong__Primary_Account__r.Name, Gong__Call_Brief__c
      FROM Gong__Gong_Call__c
-     WHERE Gong__Primary_Account__c IN (${accountIds})
+     WHERE Gong__Primary_Account__r.Type = 'Customer'
+       ${acvClause}
        AND Gong__Call_Start__c = LAST_N_DAYS:120
      ORDER BY Gong__Call_Start__c DESC`,
   );

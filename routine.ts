@@ -41,11 +41,11 @@ async function run(dryRun: boolean, skipCustomers: boolean, onlyCallId?: string)
     await refreshCustomers(dryRun);
   }
 
-  const pilots = onlyCallId ? config.pilots : config.pilots.filter((p) => p.active);
-  const { newCalls, allCalls, alreadyAnalyzed } = await findNewCalls(pilots, onlyCallId);
-  log(`Pilots: ${pilots.map((p) => p.name).join(", ")}. New calls: ${newCalls.length}.`);
+  const { newCalls, allCalls, alreadyAnalyzed } = await findNewCalls(onlyCallId);
+  const minAcvLabel = config.minAcv ? `$${Math.round(config.minAcv / 1000)}K+ ACV` : "all ACV";
+  log(`Scope: Customer accounts (${minAcvLabel}), last ${config.days}d. New calls: ${newCalls.length}.`);
   if (onlyCallId && !newCalls.length) {
-    throw new Error(`Call ${onlyCallId} not found for any pilot in the last 120 days.`);
+    throw new Error(`Call ${onlyCallId} not found in Salesforce.`);
   }
 
   const analysisPrompt = template("step_4_run_analysis.md");
@@ -107,11 +107,11 @@ async function step2(dryRun: boolean, onlyCallId?: string) {
   const folder = newRunFolder();
   log(`Run folder: ${folder}${dryRun ? " (dry run: nothing is saved to Notion or Slack)" : ""}`);
 
-  const pilots = onlyCallId ? config.pilots : config.pilots.filter((p) => p.active);
-  const { newCalls, allCalls, alreadyAnalyzed } = await findNewCalls(pilots, onlyCallId);
-  log(`Pilots: ${pilots.map((p) => p.name).join(", ")}. New calls: ${newCalls.length}.`);
+  const { newCalls, allCalls, alreadyAnalyzed } = await findNewCalls(onlyCallId);
+  const minAcvLabel = config.minAcv ? `$${Math.round(config.minAcv / 1000)}K+ ACV` : "all ACV";
+  log(`Scope: Customer accounts (${minAcvLabel}), last ${config.days}d. New calls: ${newCalls.length}.`);
   if (onlyCallId && !newCalls.length) {
-    throw new Error(`Call ${onlyCallId} not found for any pilot in the last 120 days.`);
+    throw new Error(`Call ${onlyCallId} not found in Salesforce.`);
   }
 
   const calls: { id: string; customer: string; title: string; callPageId: string }[] = [];
