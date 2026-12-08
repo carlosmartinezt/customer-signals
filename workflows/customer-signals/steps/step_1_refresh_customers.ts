@@ -7,9 +7,9 @@
 //   - Appends newly discovered Slack channels (never removes existing ones, since some are added by hand)
 //   - Updates Account type for rows that Salesforce no longer lists as Customer
 
-import { salesforce, slack, soqlList } from "../lib/connections.ts";
-import * as N from "../lib/notion.ts";
-import { config, log, sleep, type Json } from "../lib/util.ts";
+import { salesforce, slack, soqlList } from "../../../lib/connections.ts";
+import * as N from "../../../lib/notion.ts";
+import { config, log, sleep, type Json } from "../../../lib/util.ts";
 
 type Account = {
   id: string;

@@ -8,8 +8,8 @@
 //      and sends a Slack DM to config.factory.notifySlackUserId.
 
 import { execFileSync } from "node:child_process";
-import * as N from "../../lib/notion.ts";
-import { log } from "../../lib/util.ts";
+import * as N from "../../../lib/notion.ts";
+import { log } from "../../../lib/util.ts";
 import { safeAddComment, type BacklogItem } from "./step_1_fetch_backlog.ts";
 import { sendOwnerDm } from "./step_2_triage.ts";
 

@@ -12,12 +12,12 @@
 //
 // Saves the finished context pack into the call's Notion page (created in Step 2).
 
-import { claude, linear, parseJson, salesforce, slack, soqlList } from "../lib/connections.ts";
-import * as N from "../lib/notion.ts";
+import { claude, linear, parseJson, salesforce, slack, soqlList } from "../../../lib/connections.ts";
+import * as N from "../../../lib/notion.ts";
 import {
   config, day, decodeHtml, fmtDay, log, sameAccount, sleep, template, today,
   type Json, type Pilot,
-} from "../lib/util.ts";
+} from "../../../lib/util.ts";
 import { isCustomerCall, type Call } from "./step_2_find_new_calls.ts";
 
 export type ExtractedTopic = { topic: string; terms: string[] };

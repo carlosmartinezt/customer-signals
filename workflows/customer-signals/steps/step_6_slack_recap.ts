@@ -4,9 +4,9 @@
 // with all verified signals listed in a numbered thread reply.
 // When posted, saves the Slack permalink back to each Customer Calls row in Notion.
 
-import { slack } from "../lib/connections.ts";
-import { updatePage } from "../lib/notion.ts";
-import { config } from "../lib/util.ts";
+import { slack } from "../../../lib/connections.ts";
+import { updatePage } from "../../../lib/notion.ts";
+import { config } from "../../../lib/util.ts";
 import type { Saved } from "./step_5_save_to_notion.ts";
 
 export type RecapMessage = {

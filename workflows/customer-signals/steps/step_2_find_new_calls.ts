@@ -5,9 +5,9 @@
 // the full metadata and speaker-labeled transcript from Gong, and creates the Customer Calls row.
 // If an unfinished row (no "Analyzed at") already exists from an earlier run, it is reused.
 
-import { gong, salesforce } from "../lib/connections.ts";
-import * as N from "../lib/notion.ts";
-import { config, decodeHtml, type Json, type Pilot } from "../lib/util.ts";
+import { gong, salesforce } from "../../../lib/connections.ts";
+import * as N from "../../../lib/notion.ts";
+import { config, decodeHtml, type Json, type Pilot } from "../../../lib/util.ts";
 
 export type Call = {
   id: string;

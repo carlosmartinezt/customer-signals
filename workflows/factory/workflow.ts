@@ -1,8 +1,8 @@
 import { checkCommand, checkGitScope, combineGates, defineWorkflow } from "agent-workflow";
-import { fetchBacklog, type BacklogItem } from "../factory/steps/step_1_fetch_backlog.ts";
-import { markNeedsClarification, markReady } from "../factory/steps/step_2_triage.ts";
-import { claimItem } from "../factory/steps/step_3_claim.ts";
-import { publishPr } from "../factory/steps/step_4_publish.ts";
+import { fetchBacklog, type BacklogItem } from "./steps/step_1_fetch_backlog.ts";
+import { markNeedsClarification, markReady } from "./steps/step_2_triage.ts";
+import { claimItem } from "./steps/step_3_claim.ts";
+import { publishPr } from "./steps/step_4_publish.ts";
 
 export default defineWorkflow({
   name: "factory",
@@ -10,10 +10,8 @@ export default defineWorkflow({
   steps: [
     {
       id: "sync_and_fetch",
-      kind: "code",
       description: "Sync merged/closed PRs in Notion and fetch actionable Backlog items.",
       outputFile: "backlog.json",
-      requiredFields: ["syncedDone", "syncedClosed", "items"],
       async run(ctx) {
         const result = await fetchBacklog(ctx.dryRun);
         ctx.writeArtifact("backlog.json", { dryRun: ctx.dryRun, ...result });
@@ -27,20 +25,17 @@ export default defineWorkflow({
     },
     {
       id: "triage",
-      kind: "llm",
       description: "Pick the top item from backlog.json and decide: skip (0 items), clarify, or ready.",
-      promptFile: "factory/prompts/triage.md",
+      prompt: "prompts/triage.md",
       inputFile: "backlog.json",
       outputFile: "triage.json",
       requiredFields: ["action", "summary"],
     },
     {
       id: "apply_triage_and_claim",
-      kind: "code",
       description: "Apply triage decision in Notion/Slack and cut a clean factory branch if ready.",
       inputFile: "triage.json",
       outputFile: "claimed.json",
-      requiredFields: ["action"],
       async run(ctx) {
         const backlog = ctx.readArtifact<{ items: BacklogItem[] }>("backlog.json");
         const triage = ctx.readArtifact<{
@@ -90,9 +85,8 @@ export default defineWorkflow({
     },
     {
       id: "implement",
-      kind: "llm",
       description: "Implement the claimed item (or write action: skip if queue was empty) and verify locally.",
-      promptFile: "factory/prompts/implement.md",
+      prompt: "prompts/implement.md",
       inputFile: "claimed.json",
       outputFile: "implementation.json",
       requiredFields: ["action", "summary"],
@@ -110,7 +104,6 @@ export default defineWorkflow({
     },
     {
       id: "publish",
-      kind: "code",
       description: "Commit, push, open PR, update Notion to PR Open, and DM owner on Slack.",
       inputFile: "implementation.json",
       async run(ctx) {

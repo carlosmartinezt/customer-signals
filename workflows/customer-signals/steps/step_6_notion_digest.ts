@@ -6,8 +6,8 @@
 //    under Archive (e.g. "Archive Nov 2026", created automatically if missing).
 // 3. Flips Customer Signals database rows older than config.archiveDays from Active to Archived.
 
-import * as N from "../lib/notion.ts";
-import { config, type Json } from "../lib/util.ts";
+import * as N from "../../../lib/notion.ts";
+import { config, type Json } from "../../../lib/util.ts";
 import type { Saved } from "./step_5_save_to_notion.ts";
 
 const shortDate = (iso: string) =>

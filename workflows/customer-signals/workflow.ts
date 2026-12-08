@@ -1,18 +1,18 @@
 import path from "node:path";
 import { defineWorkflow } from "agent-workflow";
-import { config, isMondayInNewYork, save } from "../lib/util.ts";
-import { refreshCustomers } from "../steps/step_1_refresh_customers.ts";
-import { findNewCalls, getCall, saveCallToNotion, type Call } from "../steps/step_2_find_new_calls.ts";
+import { config, isMondayInNewYork, save } from "../../lib/util.ts";
+import { refreshCustomers } from "./steps/step_1_refresh_customers.ts";
+import { findNewCalls, getCall, saveCallToNotion, type Call } from "./steps/step_2_find_new_calls.ts";
 import {
   assembleContextPack,
   fetchContextData,
   saveContextPackToNotion,
   type RawContext,
-} from "../steps/step_3_gather_context.ts";
-import { verifyAnalysis, type RawAnalysis } from "../steps/step_4_run_analysis.ts";
-import { saveToNotion, type Saved } from "../steps/step_5_save_to_notion.ts";
-import { updateNotionDigest } from "../steps/step_6_notion_digest.ts";
-import { buildSlackRecap, postSlackRecap } from "../steps/step_6_slack_recap.ts";
+} from "./steps/step_3_gather_context.ts";
+import { verifyAnalysis, type RawAnalysis } from "./steps/step_4_run_analysis.ts";
+import { saveToNotion, type Saved } from "./steps/step_5_save_to_notion.ts";
+import { updateNotionDigest } from "./steps/step_6_notion_digest.ts";
+import { buildSlackRecap, postSlackRecap } from "./steps/step_6_slack_recap.ts";
 
 interface CallEntry {
   id: string;
@@ -24,14 +24,12 @@ interface CallEntry {
 
 export default defineWorkflow({
   name: "customer-signals",
-  description: "Weekly/daily enterprise call analysis: Salesforce + Gong -> Notion Signals + Digest -> Slack recap.",
+  description: "Enterprise call analysis: Salesforce + Gong -> Notion Signals + Digest -> Slack recap.",
   steps: [
     {
       id: "refresh_and_find_calls",
-      kind: "code",
       description: "Refresh Customers DB on Monday 9am ET and fetch unanalyzed $250K+ ACV Gong calls.",
       outputFile: "calls.json",
-      requiredFields: ["calls", "allCalls"],
       async run(ctx) {
         const nyHour = Number(
           new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "numeric", hour12: false }).format(new Date()),
@@ -68,11 +66,9 @@ export default defineWorkflow({
     },
     {
       id: "fetch_context",
-      kind: "code",
       description: "Gather Salesforce, Notion, Slack, and optional Linear context for each call.",
       inputFile: "calls.json",
       outputFile: "context-inputs.json",
-      requiredFields: ["items"],
       async run(ctx) {
         const { calls, allCalls } = ctx.readArtifact<{ calls: CallEntry[]; allCalls: any[] }>("calls.json");
         const items: { id: string; raw: RawContext; slackPath: string }[] = [];
@@ -93,20 +89,17 @@ export default defineWorkflow({
     },
     {
       id: "summarize_context",
-      kind: "llm",
       description: "Summarize Slack/Linear context per call (or write empty summaries map if 0 calls).",
-      promptFile: "prompts/step_3b_gather_additional_context.md",
+      prompt: "prompts/step_3b_gather_additional_context.md",
       inputFile: "context-inputs.json",
       outputFile: "context-summaries.json",
       requiredFields: ["summaries"],
     },
     {
       id: "build_context_packs",
-      kind: "code",
       description: "Assemble markdown context packs and save them to Notion Customer Calls pages.",
       inputFile: "context-summaries.json",
       outputFile: "analysis-inputs.json",
-      requiredFields: ["items"],
       async run(ctx) {
         const { calls } = ctx.readArtifact<{ calls: CallEntry[] }>("calls.json");
         const { items: rawItems } = ctx.readArtifact<{ items: { id: string; raw: RawContext }[] }>("context-inputs.json");
@@ -144,16 +137,14 @@ export default defineWorkflow({
     },
     {
       id: "analyze_calls",
-      kind: "llm",
       description: "Extract customer signals with verbatim transcript quotes per call (or empty map if 0 calls).",
-      promptFile: "prompts/step_4_run_analysis.md",
+      prompt: "prompts/step_4_run_analysis.md",
       inputFile: "analysis-inputs.json",
       outputFile: "analysis-raw.json",
       requiredFields: ["calls"],
     },
     {
       id: "verify_save_and_deliver",
-      kind: "code",
       description: "Verify verbatim quotes, save signals to Notion, update Notion digest, and post Slack recaps.",
       inputFile: "analysis-raw.json",
       async run(ctx) {
