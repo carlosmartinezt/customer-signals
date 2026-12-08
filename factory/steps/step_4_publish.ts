@@ -20,7 +20,11 @@ export async function publishPr(
   dryRun: boolean,
 ): Promise<string> {
   const status = execFileSync("git", ["status", "--porcelain"], { encoding: "utf8" }).trim();
-  if (!status) throw new Error("No git changes to commit. Implement the fix before calling publish.");
+  const branch = execFileSync("git", ["rev-parse", "--abbrev-ref", "HEAD"], { encoding: "utf8" }).trim();
+  const ahead = execFileSync("git", ["rev-list", "--count", "origin/main..HEAD"], { encoding: "utf8" }).trim();
+  if (!status && ahead === "0") {
+    throw new Error("No git changes or commits ahead of origin/main. Implement the fix before calling publish.");
+  }
 
   // Deterministic smoke check: both entrypoints parse and load cleanly under Node.
   for (const script of ["routine.ts", "factory/run.ts"]) {
@@ -34,18 +38,24 @@ export async function publishPr(
     }
   }
 
-  const diffStat = execFileSync("git", ["diff", "--stat"], { encoding: "utf8" }).trim();
+  const diffStat = execFileSync("git", ["diff", "--stat", "origin/main"], { encoding: "utf8" }).trim();
 
   if (dryRun) {
     log(`[dry run] Would commit, push, open PR "${prTitle}", update Notion, and DM Slack.\n${diffStat}`);
     return "https://example.com/dry-run-pr";
   }
 
-  execFileSync("git", ["add", "-A"], { stdio: "inherit" });
-  execFileSync("git", ["commit", "-m", `${prTitle}\n\nBacklog: ${item.url}\n\nAssisted-by: Replit`], {
-    stdio: "inherit",
-  });
+  if (status) {
+    execFileSync("git", ["add", "-A"], { stdio: "inherit" });
+    execFileSync("git", ["commit", "-m", `${prTitle}\n\nBacklog: ${item.url}\n\nAssisted-by: Replit`], {
+      stdio: "inherit",
+    });
+  }
   execFileSync("git", ["push", "-u", "origin", "HEAD"], { stdio: "inherit" });
+
+  const remoteUrl = execFileSync("git", ["remote", "get-url", "origin"], { encoding: "utf8" }).trim();
+  const repoMatch = remoteUrl.match(/[:/]([^/:]+\/[^/.]+?)(?:\.git)?$/);
+  const repoFlag = repoMatch ? ["--repo", repoMatch[1]] : [];
 
   const prBody = [
     "## Summary",
@@ -61,7 +71,7 @@ export async function publishPr(
 
   const prUrl = execFileSync(
     "gh",
-    ["pr", "create", "--base", "main", "--title", prTitle, "--body", prBody],
+    ["pr", "create", ...repoFlag, "--base", "main", "--head", branch, "--title", prTitle, "--body", prBody],
     { encoding: "utf8" },
   ).trim();
 
