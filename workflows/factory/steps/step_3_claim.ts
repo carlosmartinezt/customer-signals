@@ -5,8 +5,8 @@
 //   2. Fetches origin/main and checks out a fresh branch `factory/<slug>-<shortId>`.
 
 import { execFileSync } from "node:child_process";
-import * as N from "../../lib/notion.ts";
-import { log } from "../../lib/util.ts";
+import * as N from "../../../lib/notion.ts";
+import { log } from "../../../lib/util.ts";
 import { safeAddComment, type BacklogItem } from "./step_1_fetch_backlog.ts";
 
 function slugify(s: string): string {

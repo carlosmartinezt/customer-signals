@@ -9,8 +9,8 @@
 //      comment arrived after the factory's last "[Factory]" comment.
 
 import { execFileSync } from "node:child_process";
-import * as N from "../../lib/notion.ts";
-import { config, log, type Json } from "../../lib/util.ts";
+import * as N from "../../../lib/notion.ts";
+import { config, log, type Json } from "../../../lib/util.ts";
 
 export type BacklogComment = {
   id: string;

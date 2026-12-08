@@ -5,9 +5,9 @@
 //     posts a "[Factory]" Notion comment, and sends a Slack DM to config.factory.notifySlackUserId.
 //   - markReady: sets Status = "Ready", updates Notes with the plan, and posts a short Notion comment.
 
-import { slack } from "../../lib/connections.ts";
-import * as N from "../../lib/notion.ts";
-import { config, log } from "../../lib/util.ts";
+import { slack } from "../../../lib/connections.ts";
+import * as N from "../../../lib/notion.ts";
+import { config, log } from "../../../lib/util.ts";
 import { safeAddComment, type BacklogItem } from "./step_1_fetch_backlog.ts";
 
 export async function markNeedsClarification(

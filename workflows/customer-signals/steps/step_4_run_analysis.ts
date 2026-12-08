@@ -5,8 +5,8 @@
 // Only signals where every evidence quote appears word for word in the transcript
 // (ignoring case and punctuation) are kept as verified.
 
-import { claude, parseJson } from "../lib/connections.ts";
-import { config, type Json } from "../lib/util.ts";
+import { claude, parseJson } from "../../../lib/connections.ts";
+import { config, type Json } from "../../../lib/util.ts";
 
 export type Signal = {
   title: string;

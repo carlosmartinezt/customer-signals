@@ -4,8 +4,8 @@
 // model, and "Analyzed at" timestamp. Then creates one row per verified signal in
 // Customer Signals, linked to that Customer Calls row.
 
-import * as N from "../lib/notion.ts";
-import { config, fmtDay, type Json } from "../lib/util.ts";
+import * as N from "../../../lib/notion.ts";
+import { config, fmtDay, type Json } from "../../../lib/util.ts";
 import type { Call } from "./step_2_find_new_calls.ts";
 import type { Analysis, Signal } from "./step_4_run_analysis.ts";
 
