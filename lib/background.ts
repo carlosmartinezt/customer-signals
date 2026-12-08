@@ -19,7 +19,7 @@ export async function gatherBackground(call: Call, pilot: Pilot, allCalls: Json[
   const existingSignals = (await queryDatabase(config.notion.signals, { property: "Customer", select: { equals: pilot.name } }))
     .filter((s) => prop(s, "Gong call ID") !== call.id && prop(s, "Status") !== "Dismissed");
   const slackText = await slackHistory(pilot);
-  const topics = parseJson((await claude(config.backgroundModel, template("topics.md"), `<transcript>\n${call.transcript}\n</transcript>`, 2000)).text).topics ?? [];
+  const topics = parseJson((await claude(config.backgroundModel, template("step_3a_extract_topics.md"), `<transcript>\n${call.transcript}\n</transcript>`, 2000)).text).topics ?? [];
   return { profile, pastCalls, existingSignals, slack: slackText, topics: topics.map((t: Json) => t.topic), linear: await searchLinear(topics) };
 }
 
@@ -32,7 +32,7 @@ export async function buildContextPack(call: Call, bg: Background): Promise<stri
     items?.length ? items.map((x) => `- ${String(x).replace(/^[-*]\s*/, "")}`).join("\n") : `- ${empty}`;
 
   const summary = parseJson((await claude(config.backgroundModel,
-    template("background.md", { linearNote: bg.linear === null ? "Linear is not connected, so set linear to [\"Linear not checked (not connected)\"]." : "" }),
+    template("step_3b_gather_additional_context.md", { linearNote: bg.linear === null ? "Linear is not connected, so set linear to [\"Linear not checked (not connected)\"]." : "" }),
     `<call_topics>\n${bg.topics.map((t) => "- " + t).join("\n")}\n</call_topics>\n\n` +
     `<linear_search_results>\n${bg.linear ?? "Linear not connected."}\n</linear_search_results>\n\n<slack>\n${bg.slack || "No messages."}\n</slack>`, 4000)).text);
 
