@@ -15,7 +15,7 @@ export type Saved = {
   renewal: string | null;
   summary: string;
   analyzedCallPageId: string;
-  signals: { title: string; priority: string; ambiguity: string; url: string }[];
+  signals: { title: string; one_liner: string; theme: string; priority: string; ambiguity: string; url: string }[];
 };
 
 export async function saveToNotion(
@@ -58,6 +58,8 @@ export async function saveToNotion(
       : (await N.createPage(config.notion.signals, page.properties, page.content)).url;
     saved.signals.push({
       title: signal.title,
+      one_liner: signal.one_liner,
+      theme: signal.theme,
       priority: signal.priority,
       ambiguity: signal.ambiguity,
       url,
@@ -73,6 +75,8 @@ function buildSignalPage(call: Call, signal: Signal, callPageId: string) {
   const properties: Json = {
     Signal: N.title(signal.title),
     Customer: N.select(call.customer),
+    Theme: N.select(signal.theme || "Other"),
+    Status: N.select("Active"),
     Priority: N.select(signal.priority),
     Ambiguity: N.select(signal.ambiguity),
     Type: N.text(signal.signal_type ?? ""),

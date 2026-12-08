@@ -10,6 +10,8 @@ import { config, type Json } from "../lib/util.ts";
 
 export type Signal = {
   title: string;
+  one_liner: string;
+  theme: string;
   priority: "P0" | "P1" | "P2";
   ambiguity: "Low" | "Mid" | "High";
   customer_goal_and_experience: string;
@@ -43,12 +45,20 @@ export function verifyAnalysis(parsed: Json, transcript: string, meta: Json = {}
   // Strip "[mm:ss] Speaker: " prefixes so quotes spanning turns or inside turns still match.
   const spokenText = normalize(transcript.replace(/^\[\d+:\d+(?::\d+)?\] [^:]+: /gm, ""));
 
+  const allowedThemes: string[] = config.themes ?? ["Other"];
+  const themeByLower = new Map(allowedThemes.map((t) => [t.toLowerCase(), t]));
+
   for (const signal of signals) {
     for (const item of signal.evidence ?? []) {
       item.quote_found = spokenText.includes(normalize(item.quote));
     }
     if (!["P0", "P1", "P2"].includes(signal.priority)) signal.priority = "P2";
     if (!["Low", "Mid", "High"].includes(signal.ambiguity)) signal.ambiguity = "Mid";
+    signal.theme = themeByLower.get(String(signal.theme ?? "").trim().toLowerCase()) ?? "Other";
+    if (!signal.one_liner?.trim()) {
+      const firstSentence = String(signal.customer_goal_and_experience ?? "").split(/(?<=[.!?])\s+/)[0] ?? "";
+      signal.one_liner = firstSentence.slice(0, 180);
+    }
   }
 
   const verified = signals.filter(

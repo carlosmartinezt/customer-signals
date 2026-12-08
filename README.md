@@ -141,9 +141,10 @@ node routine.ts post <run folder>
 node routine.ts customers [--dry]
 ```
 
-- `run` runs steps 1 through 6 in one command (requires `AI_INTEGRATIONS_ANTHROPIC_BASE_URL` and `AI_INTEGRATIONS_ANTHROPIC_API_KEY`) and posts the recap to Slack (unless `--dry` is passed).
-- `step6` builds the recap and posts it to Slack, saving the permalink in Notion (**Customer Calls**) automatically (unless `--dry` was used in `step2`).
+- `run` runs steps 1 through 6 in one command (requires `AI_INTEGRATIONS_ANTHROPIC_BASE_URL` and `AI_INTEGRATIONS_ANTHROPIC_API_KEY`), updates the Notion Customer Signals digest + 30-day archive, and posts the recap to Slack (unless `--dry` is passed).
+- `step6` updates the Notion Customer Signals digest page (most recent calls on top, archiving weeks and signal rows older than 30 days) and posts the recap to Slack, saving the permalink in Notion (**Customer Calls**) automatically (unless `--dry` was used in `step2`).
 - `post` manually posts `recap.json` from a run folder if posting was interrupted. It refuses dry runs and runs already posted.
+- `backlog` lists `Ready`, `Inbox`, and `Needs Clarification` items from the Notion **Backlog** database for the software factory PR workflow.
 - `customers` (or `step1`) only runs step 1 (refreshes the Notion **Customers** database). `mapping` and `--no-mapping` also still work as aliases.
 - `--dry` saves nothing to Notion or Slack. `--call` analyzes one call, even if it was analyzed before.
 

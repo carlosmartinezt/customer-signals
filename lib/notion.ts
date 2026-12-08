@@ -38,14 +38,17 @@ export const number = (n: number) => ({ number: n });
 export const relation = (...ids: string[]) => ({ relation: ids.map((id) => ({ id })) });
 
 // Rich text, split into the 2000-character pieces the API allows.
-export function rich(s: string, opts: { link?: string; italic?: boolean } = {}): Json[] {
+export function rich(s: string, opts: { link?: string; italic?: boolean; bold?: boolean } = {}): Json[] {
   s = String(s ?? "");
+  const annotations: Json = {};
+  if (opts.italic) annotations.italic = true;
+  if (opts.bold) annotations.bold = true;
   const parts: Json[] = [];
   for (let i = 0; i < Math.max(s.length, 1); i += 2000)
     parts.push({
       type: "text",
       text: { content: s.slice(i, i + 2000), ...(opts.link ? { link: { url: opts.link } } : {}) },
-      ...(opts.italic ? { annotations: { italic: true } } : {}),
+      ...(Object.keys(annotations).length ? { annotations } : {}),
     });
   return parts;
 }
@@ -56,7 +59,7 @@ export const heading2 = (s: string) => block("heading_2", rich(s));
 export const heading3 = (s: string) => block("heading_3", rich(s));
 export const paragraph = (...parts: (string | Json[])[]) => block("paragraph", parts.flatMap((p) => (typeof p === "string" ? rich(p) : p)));
 export const quote = (...parts: (string | Json[])[]) => block("quote", parts.flatMap((p) => (typeof p === "string" ? rich(p) : p)));
-export const bullet = (s: string) => block("bulleted_list_item", rich(s));
+export const bullet = (...parts: (string | Json[])[]) => block("bulleted_list_item", parts.flatMap((p) => (typeof p === "string" ? rich(p) : p)));
 export const divider = () => ({ object: "block", type: "divider", divider: {} });
 
 // Simple markdown (headings, bullets, paragraphs) to blocks.
@@ -78,6 +81,43 @@ export async function createPage(databaseId: string, properties: Json, children:
 
 export const updatePage = (pageId: string, properties: Json) => notionApi("PATCH", `/v1/pages/${pageId}`, { properties });
 export const getPage = (pageId: string) => notionApi("GET", `/v1/pages/${pageId}`);
+
+export async function listChildren(blockId: string): Promise<Json[]> {
+  const blocks: Json[] = [];
+  let cursor: string | undefined;
+  do {
+    const r = await notionApi("GET", `/v1/blocks/${blockId}/children?page_size=100${cursor ? "&start_cursor=" + cursor : ""}`);
+    blocks.push(...r.results);
+    cursor = r.has_more ? r.next_cursor : undefined;
+  } while (cursor);
+  return blocks;
+}
+
+export async function appendChildren(blockId: string, children: Json[], after?: string): Promise<Json[]> {
+  const created: Json[] = [];
+  let cursorAfter = after;
+  for (let i = 0; i < children.length; i += 100) {
+    const body: Json = { children: children.slice(i, i + 100) };
+    if (cursorAfter) body.after = cursorAfter;
+    const r = await notionApi("PATCH", `/v1/blocks/${blockId}/children`, body);
+    const batch: Json[] = r.results ?? [];
+    created.push(...batch);
+    if (cursorAfter && batch.length) cursorAfter = batch[batch.length - 1].id;
+  }
+  return created;
+}
+
+export const deleteBlock = (blockId: string) => notionApi("DELETE", `/v1/blocks/${blockId}`);
+
+export async function createSubPage(parentPageId: string, pageTitle: string, children: Json[] = []): Promise<Json> {
+  const page = await notionApi("POST", "/v1/pages", {
+    parent: { page_id: parentPageId },
+    properties: { title: { title: rich(pageTitle) } },
+    children: children.slice(0, 100),
+  });
+  if (children.length > 100) await appendChildren(page.id, children.slice(100));
+  return page;
+}
 
 // Replaces all top-level blocks on a page with `children` (chunked to Notion's 100-block limit).
 export async function replacePageBlocks(pageId: string, children: Json[]): Promise<void> {

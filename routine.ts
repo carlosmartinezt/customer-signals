@@ -27,7 +27,9 @@ import {
 } from "./steps/step_3_gather_context.ts";
 import { runAnalysis, verifyAnalysis } from "./steps/step_4_run_analysis.ts";
 import { saveToNotion, type Saved } from "./steps/step_5_save_to_notion.ts";
+import { updateNotionDigest } from "./steps/step_6_notion_digest.ts";
 import { buildSlackRecap, postSlackRecap } from "./steps/step_6_slack_recap.ts";
+import * as N from "./lib/notion.ts";
 
 // --- Direct mode (runs all 6 steps in one command when Replit AI Integrations is available) ---
 
@@ -80,6 +82,11 @@ async function run(dryRun: boolean, skipCustomers: boolean, onlyCallId?: string)
 
     results.push(await saveToNotion(callPageId, call, profile, analysis, dryRun));
   }
+
+  const digest = await updateNotionDigest(results, dryRun);
+  log(
+    `Notion digest${dryRun ? " (dry run)" : ""}: +${digest.addedCalls} call(s), archived ${digest.archivedWeeks} old week(s) and ${digest.archivedDbSignals} old signal(s).`,
+  );
 
   const recap = buildSlackRecap(results);
   save(folder, "recap.json", { dryRun, messages: recap });
@@ -188,6 +195,11 @@ async function step6Recap(folder: string) {
     if (exists(dir, "saved.json")) results.push(load(dir, "saved.json"));
   }
 
+  const digest = await updateNotionDigest(results, dryRun);
+  log(
+    `Notion digest${dryRun ? " (dry run)" : ""}: +${digest.addedCalls} call(s), archived ${digest.archivedWeeks} old week(s) and ${digest.archivedDbSignals} old signal(s).`,
+  );
+
   const recap = buildSlackRecap(results);
   save(folder, "recap.json", { dryRun, messages: recap });
   if (!recap.length) return log("\nNo new signals. Quiet day, nothing to post.");
@@ -216,6 +228,29 @@ async function post(folder: string) {
   });
 }
 
+// --- Software factory backlog ---
+
+async function listBacklog() {
+  const backlogId: string | undefined = config.notion.backlog;
+  if (!backlogId) throw new Error("config.notion.backlog is not set.");
+  const rows = await N.queryDatabase(backlogId, {
+    or: [
+      { property: "Status", select: { equals: "Ready" } },
+      { property: "Status", select: { equals: "Inbox" } },
+      { property: "Status", select: { equals: "Needs Clarification" } },
+    ],
+  });
+  if (!rows.length) return log("Backlog is empty (no Inbox, Needs Clarification, or Ready items).");
+  for (const row of rows) {
+    const title = N.prop(row, "Title") || "(untitled)";
+    const status = N.prop(row, "Status") || "Inbox";
+    const priority = N.prop(row, "Priority") || "-";
+    const area = N.prop(row, "Area") || "-";
+    const notes = N.prop(row, "Notes") || "";
+    log(`[${status}] (${priority}, ${area}) ${title} — ${row.id}${notes ? `\n  Notes: ${notes}` : ""}`);
+  }
+}
+
 // --- CLI ---
 
 const [command, ...args] = process.argv.slice(2);
@@ -228,6 +263,8 @@ try {
     await run(has("--dry"), skipCustomers, flagVal("--call"));
   } else if (command === "post" && args[0]) {
     await post(args[0]);
+  } else if (command === "backlog") {
+    await listBacklog();
   } else if (command === "step1" || command === "customers" || command === "mapping") {
     await refreshCustomers(has("--dry"));
   } else if (command === "step2") {

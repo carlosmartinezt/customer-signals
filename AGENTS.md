@@ -47,9 +47,16 @@ Instead, run the pipeline in **Nexus Chat / Routine mode**:
      ```bash
      node routine.ts step5 <run> <gong id>
      ```
-4. **Step 6 (Build and post the Slack recap)**:
+4. **Step 6 (Update Notion digest + 30-day archive + post Slack recap)**:
    ```bash
    node routine.ts step6 <run>
    ```
-   Posts the recap to `#customer-signals` and saves the Slack permalink back to Notion automatically (skips posting if `--dry` was used in Step 2). Report the posted Slack link(s) to the user.
-   If posting was interrupted and needs a manual retry, run `node routine.ts post <run>`.
+   Deterministically inserts new calls at the top of the **Customer Signals** Notion page under `Week of M/D`, moves weeks older than 30 days into monthly `Archive MMM YYYY` subpages, flips Customer Signals DB rows older than 30 days to `Archived`, and posts the recap to `#customer-signals` (saving the Slack permalink back to Notion). Skips writes if `--dry` was used in Step 2.
+   If Slack posting was interrupted and needs a manual retry, run `node routine.ts post <run>`.
+
+## Software factory: Backlog-to-PR workflow
+
+The Notion **Backlog** database (`config.notion.backlog`) tracks improvements and feedback for this repo.
+- Run `node routine.ts backlog` to list `Ready`, `Inbox`, and `Needs Clarification` items.
+- For `Inbox` items that are ambiguous, add clarifying questions in `Notes`, set `Status` to `Needs Clarification`, and ask the user.
+- For `Ready` items that are clear and concrete, set `Status` to `In Progress`, implement the change on a fresh branch, validate it, open a PR, and set `Status` to `PR Open` with the `PR` URL.

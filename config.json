@@ -6,12 +6,30 @@
   ],
   "days": 14,
   "slackDays": 30,
+  "archiveDays": 30,
   "model": "claude-opus-5-5",
   "backgroundModel": "claude-sonnet-5-5",
   "slackChannel": "C0CLE5PU85Q",
+  "themes": [
+    "BYOC & Networking",
+    "Security & Governance",
+    "Auth & Access Control",
+    "Git & Repo Sync",
+    "Deployment & Domains",
+    "Connectors & Integrations",
+    "Agent & IDE Reliability",
+    "Testing & Code Review",
+    "Collaboration & Reviews",
+    "Onboarding & Enablement",
+    "Billing & Pricing",
+    "Mobile & Preview",
+    "Other"
+  ],
   "notion": {
     "signals": "42ff7a820bb18128a148c729843a5544",
     "calls": "42ff7a820bb181739ad0dc1274abfcea",
-    "customers": "42ff7a820bb181e0966bd0267415d6a5"
+    "customers": "42ff7a820bb181e0966bd0267415d6a5",
+    "digestPage": "405f7a820bb1804a8b65fb5701e21c2a",
+    "backlog": "430f7a820bb181139f25fc60406e4524"
   }
 }
