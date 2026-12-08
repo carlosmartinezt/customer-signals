@@ -11,7 +11,7 @@
 //       node routine.ts step4-verify <run folder> <gong id>
 //       node routine.ts step5 <run folder> <gong id>
 //       node routine.ts step6 <run folder>
-//   - Posting after user says OK (both modes):
+//   - Manual retry for posting (if a run was interrupted before posting):
 //       node routine.ts post <run folder>
 
 import fs from "node:fs";
@@ -85,9 +85,13 @@ async function run(dryRun: boolean, skipCustomers: boolean, onlyCallId?: string)
   save(folder, "recap.json", { dryRun, messages: recap });
   if (!recap.length) return log("\nNo new signals. Quiet day, nothing to post.");
 
-  log("\n===== Slack recap preview =====\n");
-  for (const m of recap) log(`${m.text}\n\nThread:\n${m.thread}\n\n----`);
-  log(dryRun ? "\nDry run: nothing to post." : `\nAfter the user says OK, post with:\n  node routine.ts post ${folder}`);
+  if (dryRun) {
+    log("\n===== Slack recap preview (dry run) =====\n");
+    for (const m of recap) log(`${m.text}\n\nThread:\n${m.thread}\n\n----`);
+    return log("\nDry run: nothing posted.");
+  }
+
+  await post(folder);
 }
 
 // --- Nexus Chat / Routine mode (step-by-step commands, no Anthropic API key needed) ---
@@ -188,12 +192,16 @@ async function step6Recap(folder: string) {
   save(folder, "recap.json", { dryRun, messages: recap });
   if (!recap.length) return log("\nNo new signals. Quiet day, nothing to post.");
 
-  log("\n===== Slack recap preview =====\n");
-  for (const m of recap) log(`${m.text}\n\nThread:\n${m.thread}\n\n----`);
-  log(dryRun ? "\nDry run: nothing to post." : `\nAfter the user says OK, post with:\n  node routine.ts post ${folder}`);
+  if (dryRun) {
+    log("\n===== Slack recap preview (dry run) =====\n");
+    for (const m of recap) log(`${m.text}\n\nThread:\n${m.thread}\n\n----`);
+    return log("\nDry run: nothing posted.");
+  }
+
+  await post(folder);
 }
 
-// --- Post to Slack after user approval ---
+// --- Post to Slack ---
 
 async function post(folder: string) {
   const { dryRun, messages } = load(folder, "recap.json");

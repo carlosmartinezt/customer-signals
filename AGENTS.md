@@ -47,12 +47,9 @@ Instead, run the pipeline in **Nexus Chat / Routine mode**:
      ```bash
      node routine.ts step5 <run> <gong id>
      ```
-4. **Step 6 (Build Slack recap preview)**:
+4. **Step 6 (Build and post the Slack recap)**:
    ```bash
    node routine.ts step6 <run>
    ```
-   Show the printed Slack recap preview to the user and **wait for their explicit OK** before posting.
-5. **Post (only after the user says OK)**:
-   ```bash
-   node routine.ts post <run>
-   ```
+   Posts the recap to `#customer-signals` and saves the Slack permalink back to Notion automatically (skips posting if `--dry` was used in Step 2). Report the posted Slack link(s) to the user.
+   If posting was interrupted and needs a manual retry, run `node routine.ts post <run>`.
