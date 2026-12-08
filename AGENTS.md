@@ -7,8 +7,8 @@ See `README.md` for architecture, step details, and CLI commands. Only agent-spe
 - Always pull the latest `origin/main` before running.
 - Replit AI Integrations (`AI_INTEGRATIONS_ANTHROPIC_*`) is unavailable in Nexus chats and Routines. **Do not ask for Anthropic API keys or Secrets, and do not move this repo into a Replit Project.**
 - Use a Node 22.18+ sandbox and attach Salesforce, Gong (`gong-oauth`), Notion, and Slack with `addIntegration` (Linear is optional).
-- **Schedule behavior (hourly routine)**:
-  - Run `node routine.ts step1` only on Mondays between 9:00 AM and 9:59 AM America/New_York (skip `step1` on all other hours).
+- **Run behavior**:
+  - Run `node routine.ts step1` only on Mondays between 9:00 AM and 9:59 AM America/New_York (skip `step1` on all other runs).
   - Run `node routine.ts step2`. If 0 new calls are found, stop quietly and do not notify the user.
   - Only notify the user if the run hits a real error or blocker that needs their action.
 - **Per-call LLM steps**: For each `<gong id>` in `<run>/run.json`, run the prompts below directly and write their JSON outputs into `<run>/<gong id>/`:
