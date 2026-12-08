@@ -72,17 +72,20 @@ export async function fetchBacklog(dryRun: boolean): Promise<{
     }
   }
 
-  // 2. Fetch Ready, Inbox, and Needs Clarification items.
+  // 2. Fetch Ready, Inbox, empty-status (treated as Inbox), and Needs Clarification items.
   const rows = await N.queryDatabase(backlogId, {
     or: [
       { property: "Status", select: { equals: "Ready" } },
       { property: "Status", select: { equals: "Inbox" } },
+      { property: "Status", select: { is_empty: true } },
       { property: "Status", select: { equals: "Needs Clarification" } },
     ],
   });
 
   const items: BacklogItem[] = [];
   for (const row of rows) {
+    const title = String(N.prop(row, "Title") ?? "").trim();
+    if (!title) continue;
     const status = String(N.prop(row, "Status") ?? "Inbox");
     const [body, rawComments] = await Promise.all([
       N.pageMarkdown(row.id),

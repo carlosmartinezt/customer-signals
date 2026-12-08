@@ -22,6 +22,14 @@ const AMBIGUITY_ORDER = ["Low", "Mid", "High"];
 const shortDate = (iso: string, opts: Intl.DateTimeFormatOptions) =>
   new Date(iso.slice(0, 10) + "T12:00:00Z").toLocaleDateString("en-US", { ...opts, timeZone: "UTC" });
 
+// Escape characters that break Slack mrkdwn <url|label> links.
+const escapeSlackLabel = (s: string) =>
+  String(s ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/\|/g, "-");
+
 export function buildSlackRecap(results: Saved[]): RecapMessage[] {
   const callsWithSignals = results.filter((r) => r.signals.length > 0);
   const byCustomer = Map.groupBy(callsWithSignals, (r) => r.call.customer);
@@ -38,7 +46,7 @@ export function buildSlackRecap(results: Saved[]): RecapMessage[] {
     const { acv, renewal } = calls[0];
 
     const callLinks = calls
-      .map((c) => `<${c.call.url}|${c.call.title}> (${shortDate(c.call.started, { month: "short", day: "numeric" })})`)
+      .map((c) => `<${c.call.url}|${escapeSlackLabel(c.call.title)}> (${shortDate(c.call.started, { month: "short", day: "numeric" })})`)
       .join(", ");
 
     const clientDetails = [
@@ -54,7 +62,7 @@ export function buildSlackRecap(results: Saved[]): RecapMessage[] {
     ].join("\n");
 
     const thread = signals
-      .map((s, i) => `${i + 1}. <${s.url}|${s.title}> (${s.priority}, Ambiguity: ${s.ambiguity.toLowerCase()})`)
+      .map((s, i) => `${i + 1}. <${s.url}|${escapeSlackLabel(s.title)}> (${s.priority}, Ambiguity: ${s.ambiguity.toLowerCase()})`)
       .join("\n");
 
     return {
