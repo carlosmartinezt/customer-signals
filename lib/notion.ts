@@ -30,7 +30,7 @@ export function prop(page: Json, name: string): any {
 // Property values for writing.
 export const text = (s: string) => ({ rich_text: rich(s) });
 export const title = (s: string) => ({ title: rich(s) });
-export const select = (name: string) => ({ select: { name } });
+export const select = (name: string) => ({ select: { name: String(name ?? "").replace(/,/g, "").trim() } });
 export const status = (name: string) => ({ status: { name } });
 export const date = (iso: string) => ({ date: { start: iso.slice(0, 10) } });
 export const url = (u: string) => ({ url: u });
