@@ -1,0 +1,303 @@
+// Step 3: Gather additional context and build the context pack.
+//
+// Collects background for a call from four sources:
+//   - Salesforce: customer profile and open opportunities
+//   - Notion: signals already logged for this customer
+//   - Slack: recent messages from the customer's Slack channels (from the Notion Customers database)
+//   - Linear: related issues searched using topics extracted from the transcript (optional)
+//
+// Uses Claude Sonnet with two prompts:
+//   - prompts/step_3a_extract_topics.md to pick topics to search in Linear
+//   - prompts/step_3b_gather_additional_context.md to summarize Slack and Linear into JSON
+
+import { claude, linear, parseJson, salesforce, slack, soqlList } from "../lib/connections.ts";
+import { prop, queryDatabase } from "../lib/notion.ts";
+import {
+  config, day, decodeHtml, fmtDay, log, sameAccount, sleep, template, today,
+  type Json, type Pilot,
+} from "../lib/util.ts";
+import { isCustomerCall, type Call } from "./step_2_find_new_calls.ts";
+
+export type ContextResult = {
+  profile: Json;
+  slackHistory: string;
+  contextPack: string;
+};
+
+export async function gatherContext(call: Call, pilot: Pilot, allCalls: Json[]): Promise<ContextResult> {
+  // 1. Customer profile and open opportunities from Salesforce.
+  const [profile] = await salesforce(
+    `SELECT Id, Name, Industry, NumberOfEmployees, Website, Associated_ACV__c, Renewal_Date__c,
+            Active_Products__c, Support_SLA_Level__c, Account_Manager__r.Name, Replit_org_id__c,
+            (SELECT Name, StageName, Amount, CloseDate FROM Opportunities WHERE IsClosed = false)
+     FROM Account WHERE Id IN (${soqlList([pilot.salesforceId])})`,
+  );
+
+  // 2. Other customer calls in the last 120 days (from the Salesforce query in Step 2).
+  const pastCalls = allCalls.filter(
+    (c) =>
+      sameAccount(c.Gong__Primary_Account__c, pilot.salesforceId) &&
+      c.Gong__Call_ID__c !== call.id &&
+      isCustomerCall(c),
+  );
+
+  // 3. Signals already logged in Notion for this customer (excluding this call if re-running).
+  const existingSignals = await fetchExistingSignals(call.id, pilot.name);
+
+  // 4. Customer Slack channel history for the last `config.slackDays` days.
+  const slackHistory = await fetchSlackHistory(pilot);
+
+  // 5. Step 3a: Extract call topics and search Linear.
+  const topicsPrompt = template("step_3a_extract_topics.md");
+  const topicsReply = await claude(
+    config.backgroundModel,
+    topicsPrompt,
+    `<transcript>\n${call.transcript}\n</transcript>`,
+    2000,
+  );
+  const extractedTopics = parseJson(topicsReply.text).topics ?? [];
+  const topicNames = extractedTopics.map((t: Json) => t.topic);
+  const linearResults = await searchLinear(extractedTopics);
+
+  // 6. Step 3b: Summarize Slack and Linear, then assemble the markdown context pack.
+  const contextPack = await buildContextPack({
+    call,
+    profile,
+    pastCalls,
+    existingSignals,
+    slackHistory,
+    topicNames,
+    linearResults,
+  });
+
+  return { profile, slackHistory, contextPack };
+}
+
+async function fetchExistingSignals(currentCallId: string, customerName: string) {
+  const [notionCalls, notionSignals] = await Promise.all([
+    queryDatabase(config.notion.calls, { property: "Customer", select: { equals: customerName } }),
+    queryDatabase(config.notion.signals, { property: "Customer", select: { equals: customerName } }),
+  ]);
+
+  const callById = new Map(
+    notionCalls.map((c) => [c.id, { gongId: prop(c, "Gong call ID"), date: prop(c, "Call date") }]),
+  );
+
+  return notionSignals
+    .filter((s) => !(prop(s, "Call") ?? []).some((id: string) => callById.get(id)?.gongId === currentCallId))
+    .map((s) => {
+      const linkedDate = (prop(s, "Call") ?? []).map((id: string) => callById.get(id)?.date).find(Boolean);
+      return {
+        priority: prop(s, "Priority") ?? "?",
+        title: prop(s, "Signal") ?? "",
+        date: linkedDate ?? s.created_time?.slice(0, 10) ?? "?",
+      };
+    });
+}
+
+// Reads the customer's Slack channels (from the Notion Customers database) with thread replies.
+async function fetchSlackHistory(pilot: Pilot): Promise<string> {
+  const customerRows = await queryDatabase(config.notion.customers, {
+    property: "Salesforce ID",
+    rich_text: { contains: pilot.salesforceId.slice(0, 15) },
+  });
+  const channelIds = customerRows.flatMap((r) =>
+    String(prop(r, "Slack channel IDs") ?? "").split(/[,\s]+/).filter(Boolean),
+  );
+  const oldest = String(Math.floor(Date.now() / 1000 - config.slackDays * 86400));
+
+  const userNames = new Map<string, string>();
+  const getUserName = async (msg: Json) => {
+    if (!msg.user) return msg.username || msg.bot_profile?.name || "bot";
+    if (!userNames.has(msg.user)) {
+      try {
+        const u = (await slack("users.info", { user: msg.user })).user;
+        userNames.set(msg.user, u.real_name || u.name);
+      } catch {
+        userNames.set(msg.user, msg.user);
+      }
+    }
+    return userNames.get(msg.user)!;
+  };
+
+  const cleanText = async (text: string) => {
+    let out = text ?? "";
+    const mentionedIds = new Set([...out.matchAll(/<@([A-Z0-9]+)>/g)].map((m) => m[1]));
+    for (const userId of mentionedIds) {
+      out = out.replaceAll(`<@${userId}>`, "@" + (await getUserName({ user: userId })));
+    }
+    return out
+      .replace(/<#[A-Z0-9]+\|([^>]*)>/g, "#$1")
+      .replace(/<(https?:[^|>]+)\|([^>]+)>/g, "$2 ($1)")
+      .replace(/\n+/g, " ");
+  };
+
+  const formatTime = (ts: string) => new Date(Number(ts) * 1000).toISOString().slice(0, 16).replace("T", " ");
+
+  const lines: string[] = [];
+  for (const ch of channelIds) {
+    let info: Json;
+    try {
+      info = (await slack("conversations.info", { channel: ch })).channel;
+    } catch (e) {
+      lines.push(`## ${ch}: can't read (${(e as Error).message})`, "");
+      continue;
+    }
+
+    lines.push(`## #${info.name} (${ch}${info.is_ext_shared ? ", shared with customer" : ""})`);
+
+    const messages: Json[] = [];
+    let cursor = "";
+    do {
+      const res = await slack("conversations.history", {
+        channel: ch,
+        oldest,
+        limit: "200",
+        ...(cursor ? { cursor } : {}),
+      });
+      messages.push(...res.messages);
+      cursor = res.response_metadata?.next_cursor;
+      await sleep(1200);
+    } while (cursor);
+
+    for (const m of messages.reverse()) {
+      if (m.subtype === "channel_join") continue;
+      lines.push(`[${formatTime(m.ts)}] ${await getUserName(m)}: ${await cleanText(m.text)}`);
+      if (m.reply_count) {
+        const replies = await slack("conversations.replies", { channel: ch, ts: m.ts, limit: "200" });
+        for (const reply of replies.messages.slice(1)) {
+          lines.push(`    > [${formatTime(reply.ts)}] ${await getUserName(reply)}: ${await cleanText(reply.text)}`);
+        }
+        await sleep(1200);
+      }
+    }
+    lines.push("");
+  }
+
+  return lines.join("\n");
+}
+
+// Searches Linear for each call topic. Returns null if Linear is not connected.
+async function searchLinear(topics: { topic: string; terms: string[] }[]): Promise<string | null> {
+  const seen = new Set<string>();
+  let out = "";
+  try {
+    for (const t of topics) {
+      const found: string[] = [];
+      for (const term of (t.terms ?? []).slice(0, 2)) {
+        const res = await linear(
+          `query($t: String!) {
+            searchIssues(term: $t, first: 5) {
+              nodes { identifier title url state { name } team { name } updatedAt }
+            }
+          }`,
+          { t: term },
+        );
+        for (const issue of res.searchIssues.nodes) {
+          if (seen.has(issue.identifier)) continue;
+          seen.add(issue.identifier);
+          found.push(
+            `  - ${issue.identifier} ${issue.title} (${issue.state?.name}, ${issue.team?.name}, updated ${day(issue.updatedAt)}) ${issue.url}`,
+          );
+        }
+      }
+      out += `- Topic: ${t.topic}\n${found.join("\n") || "  - no search results"}\n`;
+    }
+    return out;
+  } catch (e) {
+    log(`  Linear skipped: ${String((e as Error).message).slice(0, 160)}`);
+    return null;
+  }
+}
+
+// Assembles the markdown context pack. Sections 1 to 4 are direct facts; 5 to 7 are summarized by Claude Sonnet.
+async function buildContextPack(input: {
+  call: Call;
+  profile: Json;
+  pastCalls: Json[];
+  existingSignals: { priority: string; title: string; date: string }[];
+  slackHistory: string;
+  topicNames: string[];
+  linearResults: string | null;
+}): Promise<string> {
+  const { call, pastCalls, existingSignals, slackHistory, topicNames, linearResults } = input;
+  const p = input.profile ?? {};
+
+  const money = (n: number) => (n ? `$${Math.round(n / 1000)}K` : "unknown");
+  const people = (affiliation: string) =>
+    call.parties
+      .filter((x) => x.affiliation === affiliation && x.name)
+      .map((x) => x.name + (x.title ? ` (${x.title})` : ""))
+      .join(", ") || "none listed";
+  const bullets = (items?: string[], empty = "none") =>
+    items?.length ? items.map((x) => `- ${String(x).replace(/^[-*]\s*/, "")}`).join("\n") : `- ${empty}`;
+
+  const linearNote =
+    linearResults === null
+      ? 'Linear is not connected, so set linear to ["Linear not checked (not connected)"].'
+      : "";
+  const summaryPrompt = template("step_3b_gather_additional_context.md", { linearNote });
+  const summaryInput =
+    `<call_topics>\n${topicNames.map((t) => "- " + t).join("\n")}\n</call_topics>\n\n` +
+    `<linear_search_results>\n${linearResults ?? "Linear not connected."}\n</linear_search_results>\n\n` +
+    `<slack>\n${slackHistory || "No messages."}\n</slack>`;
+
+  const summary = parseJson((await claude(config.backgroundModel, summaryPrompt, summaryInput, 4000)).text);
+
+  const company = String(p.Name ?? call.customer).replace(/\.$/, "");
+  const opportunities =
+    (p.Opportunities?.records ?? [])
+      .map((o: Json) => `${o.Name} (${o.StageName}, ${money(o.Amount)}, close ${o.CloseDate})`)
+      .join("; ") || "none";
+  const pastCallLines =
+    pastCalls
+      .map((c) => {
+        const brief = decodeHtml(c.Gong__Call_Brief__c ?? "").replace(/\s+/g, " ").slice(0, 600) || "(no brief)";
+        return `- ${fmtDay(c.Gong__Call_Start__c)}, ${decodeHtml(c.Gong__Title__c)}: ${brief}`;
+      })
+      .join("\n") || "- none";
+  const existingSignalLines =
+    existingSignals.map((s) => `- ${s.priority}: ${s.title} (${s.date})`).join("\n") || "- none";
+
+  return [
+    `# Context pack: ${call.title} (${fmtDay(call.started)})`,
+    "",
+    `Built ${today()}. Each section lists its source.`,
+    "",
+    "## 1. The call (Gong)",
+    "",
+    `- Gong: ${call.url} (${call.durationMin} min)`,
+    `- Customer: ${people("External")}`,
+    `- Replit: ${people("Internal")}`,
+    `- Other or unknown: ${people("Unknown")}`,
+    "- Full transcript: below (timestamps mm:ss from call start)",
+    "",
+    `## 2. Customer profile (Salesforce, ${today()})`,
+    "",
+    `- ${company}. ${p.Industry ?? "?"}. ${p.NumberOfEmployees ?? "?"} employees. ${p.Website ?? ""}`,
+    `- ACV ${money(p.Associated_ACV__c)}. Renewal ${p.Renewal_Date__c ?? "unknown"}. Products: ${p.Active_Products__c ?? "unknown"}. Support: ${p.Support_SLA_Level__c ?? "unknown"}.`,
+    `- Account manager: ${p.Account_Manager__r?.Name ?? "unknown"}. Replit org id: ${p.Replit_org_id__c ?? "unknown"}.`,
+    `- Open opportunities: ${opportunities}`,
+    "",
+    "## 3. Other calls with this customer (Gong briefs, last 120 days)",
+    "",
+    pastCallLines,
+    "",
+    "## 4. Signals already logged for this customer (Notion)",
+    "",
+    existingSignalLines,
+    "",
+    `## 5. Slack (customer channels, last ${config.slackDays} days)`,
+    "",
+    bullets(summary.slack, "no relevant Slack activity"),
+    "",
+    "## 6. Replit platform context (Linear)",
+    "",
+    bullets(summary.linear, "nothing found"),
+    "",
+    "## 7. Not included (gaps)",
+    "",
+    bullets(summary.gaps),
+    "",
+  ].join("\n");
+}
