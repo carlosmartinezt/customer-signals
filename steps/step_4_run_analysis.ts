@@ -1,6 +1,7 @@
 // Step 4: Run analysis on one call and verify every quote against the transcript.
 //
-// Sends the context pack and transcript to Claude Opus using prompts/step_4_run_analysis.md.
+// Sends the context pack and transcript to Claude Opus using prompts/step_4_run_analysis.md
+// (or verifies raw JSON produced by the Nexus agent in Routine mode).
 // Only signals where every evidence quote appears word for word in the transcript
 // (ignoring case and punctuation) are kept as verified.
 
@@ -30,14 +31,9 @@ export type Analysis = {
   meta: Json;
 };
 
-export async function runAnalysis(
-  analysisPrompt: string,
-  contextPack: string,
-  transcript: string,
-): Promise<Analysis> {
-  const userInput = `<context_pack>\n${contextPack}\n</context_pack>\n\n<transcript>\n${transcript}\n</transcript>`;
-  const reply = await claude(config.model, analysisPrompt, userInput, 16000);
-  const parsed = parseJson(reply.text);
+// Deterministic quote verification: checks every evidence quote word for word against the transcript.
+// Needs no LLM call, so Nexus chats and Routines can verify agent-generated analysis JSON directly.
+export function verifyAnalysis(parsed: Json, transcript: string, meta: Json = {}): Analysis {
   const signals: Signal[] = parsed.signals ?? [];
 
   // Normalize text so quotes match regardless of case, curly apostrophes, or punctuation.
@@ -64,6 +60,18 @@ export async function runAnalysis(
     signals,
     verified,
     excluded: parsed.excluded ?? [],
-    meta: { model: config.model, ms: reply.ms, usage: reply.usage },
+    meta,
   };
+}
+
+// Full Step 4 in direct API mode (uses Claude Opus via Replit AI Integrations).
+export async function runAnalysis(
+  analysisPrompt: string,
+  contextPack: string,
+  transcript: string,
+): Promise<Analysis> {
+  const userInput = `<context_pack>\n${contextPack}\n</context_pack>\n\n<transcript>\n${transcript}\n</transcript>`;
+  const reply = await claude(config.model, analysisPrompt, userInput, 16000);
+  const parsed = parseJson(reply.text);
+  return verifyAnalysis(parsed, transcript, { model: config.model, ms: reply.ms, usage: reply.usage });
 }

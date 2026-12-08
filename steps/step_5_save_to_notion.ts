@@ -28,13 +28,15 @@ export async function saveToNotion(
   const acv = profile?.Associated_ACV__c ?? null;
   const renewal = profile?.Renewal_Date__c ?? null;
 
+  const modelUsed = String(analysis.meta?.model || config.model);
+
   // 1. Update the Customer Calls row (created in Step 2) with the analysis results.
   if (!dryRun) {
     await N.updatePage(callPageId, {
       Summary: N.text(analysis.call_summary),
       "Signals found": N.number(analysis.signals.length),
       "Signals posted": N.number(analysis.verified.length),
-      Model: N.text(config.model),
+      Model: N.text(modelUsed),
       "Analyzed at": N.date(new Date().toISOString()),
     });
   }
@@ -74,7 +76,6 @@ function buildSignalPage(call: Call, signal: Signal, callPageId: string) {
     Priority: N.select(signal.priority),
     Ambiguity: N.select(signal.ambiguity),
     Type: N.text(signal.signal_type ?? ""),
-    Model: N.text(config.model),
     Call: N.relation(callPageId),
   };
 
