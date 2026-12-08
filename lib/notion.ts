@@ -109,6 +109,24 @@ export async function appendChildren(blockId: string, children: Json[], after?: 
 
 export const deleteBlock = (blockId: string) => notionApi("DELETE", `/v1/blocks/${blockId}`);
 
+export async function listComments(blockId: string): Promise<Json[]> {
+  const comments: Json[] = [];
+  let cursor: string | undefined;
+  do {
+    const r = await notionApi("GET", `/v1/comments?block_id=${blockId}&page_size=100${cursor ? "&start_cursor=" + cursor : ""}`);
+    comments.push(...(r.results ?? []));
+    cursor = r.has_more ? r.next_cursor : undefined;
+  } while (cursor);
+  return comments;
+}
+
+export async function addComment(pageId: string, body: string): Promise<Json> {
+  return notionApi("POST", "/v1/comments", {
+    parent: { page_id: pageId },
+    rich_text: rich(body),
+  });
+}
+
 export async function createSubPage(parentPageId: string, pageTitle: string, children: Json[] = []): Promise<Json> {
   const page = await notionApi("POST", "/v1/pages", {
     parent: { page_id: parentPageId },

@@ -27,5 +27,9 @@
     "customers": "42ff7a820bb181e0966bd0267415d6a5",
     "digestPage": "405f7a820bb1804a8b65fb5701e21c2a",
     "backlog": "430f7a820bb181139f25fc60406e4524"
+  },
+  "factory": {
+    "notifySlackUserId": "U0C4WRKU2SC",
+    "maxItemsPerRun": 3
   }
 }

@@ -19,6 +19,7 @@ See `README.md` for architecture, step details, and CLI commands. Only agent-spe
 
 ## Software factory (Backlog to PR)
 
-- Run `node routine.ts backlog` to inspect the Notion **Backlog** database (`config.notion.backlog`).
-- **Ambiguous `Inbox` items**: write clarifying questions in `Notes`, set `Status` to `Needs Clarification`, and ask the user.
-- **Concrete `Ready` items**: set `Status` to `In Progress`, implement on a fresh branch, validate, open a PR, and set `Status` to `PR Open` with the `PR` URL.
+See `factory/README.md` for architecture and CLI commands.
+- Pull latest `origin/main` and run `node factory/run.ts step1`. If 0 actionable items are found, stop quietly and do not notify the user.
+- For each `triage` item, follow `factory/prompts/triage.md` (then run `clarify` or `ready`).
+- For each `implement` (or newly `ready`) item, run `claim`, follow `factory/prompts/implement.md`, and finish with `publish`.
