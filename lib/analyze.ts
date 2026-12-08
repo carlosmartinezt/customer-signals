@@ -1,7 +1,7 @@
-// Runs the Notion prompt on one call and checks every quote against the transcript.
+// Runs the analysis prompt on one call and checks every quote against the transcript.
 
 import { claude, parseJson } from "./connections.ts";
-import { config, template, type Json } from "./util.ts";
+import { config, type Json } from "./util.ts";
 
 export type Signal = {
   title: string; priority: "P0" | "P1" | "P2"; ambiguity: "Low" | "Mid" | "High";
@@ -12,8 +12,7 @@ export type Signal = {
 export type Analysis = { call_summary: string; signals: Signal[]; verified: Signal[]; excluded: Json[]; meta: Json };
 
 export async function analyzeCall(prompt: string, contextPack: string, transcript: string): Promise<Analysis> {
-  // The Notion prompt holds the rules. prompts/harness.md only adds the input layout and the JSON format.
-  const r = await claude(config.model, prompt + "\n\n## Harness\n" + template("harness.md"),
+  const r = await claude(config.model, prompt,
     `<context_pack>\n${contextPack}\n</context_pack>\n\n<transcript>\n${transcript}\n</transcript>`, 16000);
   const out = parseJson(r.text);
   const signals: Signal[] = out.signals ?? [];

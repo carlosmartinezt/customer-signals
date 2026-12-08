@@ -10,8 +10,7 @@ The Notion page **Customer Signals Routine** says when and how the routine runs.
 | --- | --- | --- |
 | `routine.ts` | The main file. Reads top to bottom as the steps of a run. | Change the steps |
 | `config.json` | Pilots, models, days to look back, Slack channel, Notion database IDs | Add or switch pilots, change models |
-| `prompts/analysis.md` | The analysis prompt: what a signal is, what to include, priorities | Change what counts as a signal |
-| `prompts/harness.md` | The input layout and JSON output format added to the analysis prompt | Add or change signal fields |
+| `prompts/analysis.md` | The analysis prompt: what a signal is, priorities, and the JSON output format | Change what counts as a signal or its fields |
 | `prompts/context-pack.md` | Layout of the context pack (background given to the model) | Change the background sections |
 | `prompts/topics.md`, `prompts/background.md` | Prompts that pick the call topics and summarize Slack and Linear | Change how background is summarized |
 | `lib/` | The details: API calls, Notion pages, Slack recap, mapping. You shouldn't need to open these. | |
