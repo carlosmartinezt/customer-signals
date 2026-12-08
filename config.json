@@ -1,0 +1,17 @@
+{
+  "pilots": [
+    { "name": "Teamworks", "salesforceId": "001KY00000N2ZfyYAF", "active": true },
+    { "name": "MSCI", "salesforceId": "001KY00000N2eZXYAZ", "active": false },
+    { "name": "Bain", "salesforceId": "001KY00000N2YwfYAF", "active": false }
+  ],
+  "days": 14,
+  "slackDays": 30,
+  "model": "claude-opus-5-5",
+  "backgroundModel": "claude-sonnet-5-5",
+  "slackChannel": "C0CLE5PU85Q",
+  "notion": {
+    "signals": "42ff7a820bb18128a148c729843a5544",
+    "analyzedCalls": "42ff7a820bb181739ad0dc1274abfcea",
+    "mapping": "42ff7a820bb181e0966bd0267415d6a5"
+  }
+}
