@@ -26,7 +26,7 @@ export async function claimItem(item: BacklogItem, dryRun: boolean): Promise<str
     return branch;
   }
 
-  await N.updatePage(item.id, { Status: N.select("In Progress") });
+  await N.updatePage(item.id, { Status: N.status("In Progress") });
   await safeAddComment(item.id, `[Factory] Started work on branch \`${branch}\`.`);
 
   execFileSync("git", ["fetch", "--depth", "10", "origin", "main"], { stdio: "inherit" });
