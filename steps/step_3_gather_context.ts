@@ -198,10 +198,20 @@ export async function gatherContext(call: Call, pilot: Pilot, allCalls: Json[]):
   return { profile: raw.profile, slackHistory: raw.slackHistory, contextPack };
 }
 
+async function queryByCustomer(databaseId: string, customerName: string): Promise<Json[]> {
+  const safeName = customerName.replace(/,/g, "").trim();
+  try {
+    return await N.queryDatabase(databaseId, { property: "Customer", select: { equals: safeName } });
+  } catch (e) {
+    if (String(e).includes("not found for property")) return [];
+    throw e;
+  }
+}
+
 async function fetchExistingSignals(currentCallId: string, customerName: string) {
   const [notionCalls, notionSignals] = await Promise.all([
-    N.queryDatabase(config.notion.calls, { property: "Customer", select: { equals: customerName } }),
-    N.queryDatabase(config.notion.signals, { property: "Customer", select: { equals: customerName } }),
+    queryByCustomer(config.notion.calls, customerName),
+    queryByCustomer(config.notion.signals, customerName),
   ]);
 
   const callById = new Map(
