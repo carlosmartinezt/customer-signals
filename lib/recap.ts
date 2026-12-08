@@ -39,7 +39,7 @@ export function buildRecap(results: Saved[]): RecapMessage[] {
   });
 }
 
-// Posts each message and its thread, then saves the message link in Analyzed Calls.
+// Posts each message and its thread, then saves the message link in Customer Calls.
 export async function postRecap(messages: RecapMessage[], onPosted: (customer: string, link: string) => void) {
   const channel = config.slackChannel;
   for (const m of messages) {

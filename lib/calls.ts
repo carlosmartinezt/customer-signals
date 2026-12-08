@@ -23,9 +23,9 @@ export async function recentCalls(pilots: Pilot[]): Promise<Json[]> {
      AND Gong__Call_Start__c = LAST_N_DAYS:120 ORDER BY Gong__Call_Start__c DESC`);
 }
 
-// Gong call IDs already in Analyzed Calls.
+// Gong call IDs already in Customer Calls.
 export async function analyzedCallIds(): Promise<Set<string>> {
-  return new Set((await queryDatabase(config.notion.analyzedCalls)).map((r) => prop(r, "Gong call ID")));
+  return new Set((await queryDatabase(config.notion.calls)).map((r) => prop(r, "Gong call ID")));
 }
 
 // New calls: in the last `days` days and not analyzed yet. With onlyCallId, just that call.

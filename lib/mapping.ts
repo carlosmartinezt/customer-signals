@@ -1,5 +1,5 @@
-// Keeps Customer Slack Mapping in sync with Salesforce: adds new customers and new channels,
-// and updates account types. Never removes channels, since some are added by hand.
+// Keeps the Customers database in sync with Salesforce: adds new customers and new channels,
+// and updates account types, ACV, ARR and renewal dates. Never removes channels, since some are added by hand.
 // Channels come from the "Customer Slack Channel Name" field on Salesforce Onboarding records.
 
 import { salesforce, slack, soqlList } from "./connections.ts";
@@ -9,8 +9,14 @@ import { config, log, sleep, type Json } from "./util.ts";
 const key = (id: string) => String(id ?? "").slice(0, 15);
 const isChannelId = (c: string) => /^[CG][A-Z0-9]{8,}$/.test(c);
 
+type Account = {
+  id: string; name: string; type: string;
+  acv: number | null; arr: number | null; renewal: string | null;
+  channels: Set<string>;
+};
+
 export async function refreshSlackMapping(dryRun: boolean): Promise<string[]> {
-  log("Refreshing Customer Slack Mapping...");
+  log("Refreshing Customers...");
   const rows = await N.queryDatabase(config.notion.mapping);
   const rowById = new Map(rows.map((r) => [key(N.prop(r, "Salesforce ID")), r]));
   const channelIds = (r: Json) => String(N.prop(r, "Slack channel IDs") ?? "").split(/[,\s]+/).filter(Boolean);
@@ -30,25 +36,34 @@ export async function refreshSlackMapping(dryRun: boolean): Promise<string[]> {
       if (a.type !== "Customer" && !ids.length) continue;
       log(`  add ${a.name} (${a.type})${ids.length ? " " + ids.map(label).join(", ") : ""}`);
       added++;
-      if (!dryRun) await N.createPage(config.notion.mapping, {
-        Customer: N.title(a.name), "Salesforce ID": N.text(a.id), "Account type": N.select(a.type || "Customer"),
-        "Slack channel IDs": N.text(ids.join(", ")), "Slack channels": N.text(ids.map(label).join(", ")),
-      });
+      if (!dryRun) {
+        const props: Json = {
+          Customer: N.title(a.name), "Salesforce ID": N.text(a.id), "Account type": N.select(a.type || "Customer"),
+          "Slack channel IDs": N.text(ids.join(", ")), "Slack channels": N.text(ids.map(label).join(", ")),
+        };
+        if (a.acv != null) props.ACV = N.number(a.acv);
+        if (a.arr != null) props.ARR = N.number(a.arr);
+        if (a.renewal) props["Renewal date"] = N.date(a.renewal);
+        await N.createPage(config.notion.mapping, props);
+      }
       continue;
     }
 
     const have = channelIds(row);
     const newIds = ids.filter((c) => !have.includes(c));
-    if (!newIds.length && N.prop(row, "Account type") === a.type) continue;
-    log(`  update ${a.name}: ${a.type}${newIds.length ? ", add " + newIds.map(label).join(", ") : ""}`);
-    updated++;
-    if (dryRun) continue;
-    const props: Json = { "Account type": N.select(a.type) };
+    const props: Json = {};
+    if (a.type && N.prop(row, "Account type") !== a.type) props["Account type"] = N.select(a.type);
+    if (a.acv != null && N.prop(row, "ACV") !== a.acv) props.ACV = N.number(a.acv);
+    if (a.arr != null && N.prop(row, "ARR") !== a.arr) props.ARR = N.number(a.arr);
+    if (a.renewal && N.prop(row, "Renewal date") !== a.renewal) props["Renewal date"] = N.date(a.renewal);
     if (newIds.length) {
       props["Slack channel IDs"] = N.text([...have, ...newIds].join(", "));
       props["Slack channels"] = N.text([N.prop(row, "Slack channels"), ...newIds.map(label)].filter(Boolean).join(", "));
     }
-    await N.updatePage(row.id, props);
+    if (!Object.keys(props).length) continue;
+    log(`  update ${a.name}: ${Object.keys(props).join(", ")}`);
+    updated++;
+    if (!dryRun) await N.updatePage(row.id, props);
   }
 
   // Rows marked Customer that Salesforce no longer lists as Customer: update their type.
@@ -63,21 +78,30 @@ export async function refreshSlackMapping(dryRun: boolean): Promise<string[]> {
     }
   }
 
-  log(`Mapping: ${accounts.size} accounts checked, ${added} added, ${updated} updated${dryRun ? " (dry run, nothing saved)" : ""}.`);
+  log(`Customers: ${accounts.size} accounts checked, ${added} added, ${updated} updated${dryRun ? " (dry run, nothing saved)" : ""}.`);
   if (unclear.length) log(`Unclear Slack channels (name not found in Slack):\n${unclear.map((u) => "  - " + u).join("\n")}`);
   return unclear;
 }
 
 // Customer accounts, plus any account with an Onboarding Slack channel. Channels are raw: IDs or names.
 async function salesforceAccountsWithChannels() {
-  const accounts = new Map<string, { id: string; name: string; type: string; channels: Set<string> }>();
-  for (const a of await salesforce(`SELECT Id, Name, Type FROM Account WHERE Type = 'Customer'`))
-    accounts.set(key(a.Id), { id: a.Id, name: a.Name, type: a.Type, channels: new Set() });
+  const accounts = new Map<string, Account>();
+  for (const a of await salesforce(`SELECT Id, Name, Type, Associated_ACV__c, Associated_ARR__c, Renewal_Date__c FROM Account WHERE Type = 'Customer'`))
+    accounts.set(key(a.Id), {
+      id: a.Id, name: a.Name, type: a.Type,
+      acv: a.Associated_ACV__c ?? null, arr: a.Associated_ARR__c ?? null, renewal: a.Renewal_Date__c ?? null,
+      channels: new Set(),
+    });
   const onboarding = await salesforce(
-    `SELECT Account__c, Account__r.Name, Account__r.Type, Customer_Slack_Channel_Name__c FROM Onboarding__c WHERE Customer_Slack_Channel_Name__c != null`);
+    `SELECT Account__c, Account__r.Name, Account__r.Type, Account__r.Associated_ACV__c, Account__r.Associated_ARR__c, Account__r.Renewal_Date__c, Customer_Slack_Channel_Name__c
+     FROM Onboarding__c WHERE Customer_Slack_Channel_Name__c != null`);
   for (const o of onboarding) {
     const k = key(o.Account__c);
-    if (!accounts.has(k)) accounts.set(k, { id: o.Account__c, name: o.Account__r?.Name, type: o.Account__r?.Type, channels: new Set() });
+    if (!accounts.has(k)) accounts.set(k, {
+      id: o.Account__c, name: o.Account__r?.Name, type: o.Account__r?.Type,
+      acv: o.Account__r?.Associated_ACV__c ?? null, arr: o.Account__r?.Associated_ARR__c ?? null, renewal: o.Account__r?.Renewal_Date__c ?? null,
+      channels: new Set(),
+    });
     for (const v of String(o.Customer_Slack_Channel_Name__c).split(/[\s,;]+/)) {
       const m = v.match(/channel=([^&\s]+)/) || v.match(/archives\/([A-Z0-9]+)/); // links to channels
       const c = (m ? m[1] : v).replace(/^#/, "").trim();

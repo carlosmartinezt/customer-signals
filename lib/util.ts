@@ -13,7 +13,7 @@ export const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), ".."
 
 export const config: {
   pilots: Pilot[]; days: number; slackDays: number; model: string; backgroundModel: string;
-  slackChannel: string; notion: { signals: string; analyzedCalls: string; mapping: string };
+  slackChannel: string; notion: { signals: string; calls: string; mapping: string };
 } = JSON.parse(fs.readFileSync(path.join(ROOT, "config.json"), "utf8"));
 
 export const log = (...a: unknown[]) => console.log(...a);

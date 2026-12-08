@@ -7,7 +7,11 @@ import { claude, linear, parseJson, salesforce, slack, soqlList } from "./connec
 import { prop, queryDatabase } from "./notion.ts";
 import { config, day, decodeHtml, fmtDay, log, sameAccount, sleep, template, today, type Json, type Pilot } from "./util.ts";
 
-export type Background = { profile: Json; pastCalls: Json[]; existingSignals: Json[]; slack: string; topics: string[]; linear: string | null };
+export type Background = {
+  profile: Json; pastCalls: Json[];
+  existingSignals: { priority: string; title: string; date: string }[];
+  slack: string; topics: string[]; linear: string | null;
+};
 
 export async function gatherBackground(call: Call, pilot: Pilot, allCalls: Json[]): Promise<Background> {
   const [profile] = await salesforce(
@@ -16,8 +20,20 @@ export async function gatherBackground(call: Call, pilot: Pilot, allCalls: Json[
      (SELECT Name, StageName, Amount, CloseDate FROM Opportunities WHERE IsClosed = false)
      FROM Account WHERE Id IN (${soqlList([pilot.salesforceId])})`);
   const pastCalls = allCalls.filter((c) => sameAccount(c.Gong__Primary_Account__c, pilot.salesforceId) && c.Gong__Call_ID__c !== call.id && isCustomerCall(c));
-  const existingSignals = (await queryDatabase(config.notion.signals, { property: "Customer", select: { equals: pilot.name } }))
-    .filter((s) => prop(s, "Gong call ID") !== call.id && prop(s, "Status") !== "Dismissed");
+  const [notionCalls, notionSignals] = await Promise.all([
+    queryDatabase(config.notion.calls, { property: "Customer", select: { equals: pilot.name } }),
+    queryDatabase(config.notion.signals, { property: "Customer", select: { equals: pilot.name } }),
+  ]);
+  const callById = new Map(notionCalls.map((c) => [c.id, { gongId: prop(c, "Gong call ID"), date: prop(c, "Call date") }]));
+  const existingSignals = notionSignals
+    .filter((s) => !(prop(s, "Call") ?? []).some((id: string) => callById.get(id)?.gongId === call.id))
+    .map((s) => {
+      const linkedDate = (prop(s, "Call") ?? []).map((id: string) => callById.get(id)?.date).find(Boolean);
+      return {
+        priority: prop(s, "Priority") ?? "?",
+        title: prop(s, "Signal") ?? "", date: linkedDate ?? s.created_time?.slice(0, 10) ?? "?",
+      };
+    });
   const slackText = await slackHistory(pilot);
   const topics = parseJson((await claude(config.backgroundModel, template("step_3a_extract_topics.md"), `<transcript>\n${call.transcript}\n</transcript>`, 2000)).text).topics ?? [];
   return { profile, pastCalls, existingSignals, slack: slackText, topics: topics.map((t: Json) => t.topic), linear: await searchLinear(topics) };
@@ -39,7 +55,7 @@ export async function buildContextPack(call: Call, bg: Background): Promise<stri
   const company = String(p.Name ?? call.customer).replace(/\.$/, "");
   const opportunities = (p.Opportunities?.records ?? []).map((o: Json) => `${o.Name} (${o.StageName}, ${money(o.Amount)}, close ${o.CloseDate})`).join("; ") || "none";
   const pastCalls = bg.pastCalls.map((c) => `- ${fmtDay(c.Gong__Call_Start__c)}, ${decodeHtml(c.Gong__Title__c)}: ${decodeHtml(c.Gong__Call_Brief__c ?? "").replace(/\s+/g, " ").slice(0, 600) || "(no brief)"}`).join("\n") || "- none";
-  const existingSignals = bg.existingSignals.map((s) => `- ${prop(s, "Priority")}, ${prop(s, "Status")}: ${prop(s, "Signal")} (${prop(s, "Call date") ?? "?"})`).join("\n") || "- none";
+  const existingSignals = bg.existingSignals.map((s) => `- ${s.priority}: ${s.title} (${s.date})`).join("\n") || "- none";
 
   return [
     `# Context pack: ${call.title} (${fmtDay(call.started)})`,

@@ -1,4 +1,4 @@
-// Saves verified signals to Customer Signals and the call to Analyzed Calls.
+// Saves the call to Customer Calls and its verified signals to Customer Signals (linked to the call).
 
 import type { Analysis, Signal } from "./analyze.ts";
 import type { Call } from "./calls.ts";
@@ -10,37 +10,30 @@ export type Saved = { call: Call; acv: number | null; renewal: string | null; su
 
 export async function saveToNotion(call: Call, profile: Json, analysis: Analysis, contextPack: string, promptEdited: string, dryRun: boolean): Promise<Saved> {
   const acv = profile?.Associated_ACV__c ?? null, renewal = profile?.Renewal_Date__c ?? null;
-  const saved: Saved = { call, acv, renewal, summary: analysis.call_summary, analyzedCallPageId: "dry-run", signals: [] };
+  const callRow = customerCallPage(call, analysis, contextPack, promptEdited);
+  const callPageId = dryRun ? "dry-run" : (await N.createPage(config.notion.calls, callRow.properties, callRow.content)).id;
+
+  const saved: Saved = { call, acv, renewal, summary: analysis.call_summary, analyzedCallPageId: callPageId, signals: [] };
   for (const s of analysis.verified) {
-    const p = signalPage(call, s, acv, renewal);
+    const p = signalPage(call, s, callPageId);
     const url = dryRun ? "https://example.com/dry-run" : (await N.createPage(config.notion.signals, p.properties, p.content)).url;
     saved.signals.push({ title: s.title, priority: s.priority, ambiguity: s.ambiguity, url });
   }
-  const a = analyzedCallPage(call, analysis, contextPack, promptEdited);
-  if (!dryRun) saved.analyzedCallPageId = (await N.createPage(config.notion.analyzedCalls, a.properties, a.content)).id;
   return saved;
 }
 
-// One Customer Signals row.
-function signalPage(call: Call, s: Signal, acv: number | null, renewal: string | null) {
+// One Customer Signals row, linked to its Customer Calls row.
+function signalPage(call: Call, s: Signal, callPageId: string) {
   const when = fmtDay(call.started);
   const properties: Json = {
     Signal: N.title(s.title),
     Customer: N.select(call.customer),
     Priority: N.select(s.priority),
     Ambiguity: N.select(s.ambiguity),
-    Status: N.status("New"),
-    Stage: N.text(s.workflow_stage ?? ""),
     Type: N.text(s.signal_type ?? ""),
-    Call: N.url(call.url),
-    "Call title": N.text(call.title),
-    "Call date": N.date(call.started),
-    "Gong call ID": N.text(call.id),
     Model: N.text(config.model),
+    Call: N.relation(callPageId),
   };
-  if (acv) properties.ACV = N.number(acv);
-  if (renewal) properties.Renewal = N.date(renewal);
-  if (/^https:\/\/linear\.app\//.test(s.linear_url ?? "")) properties.Linear = N.url(s.linear_url!);
 
   const content = [
     N.heading3("Customer goal and experience"), N.paragraph(s.customer_goal_and_experience),
@@ -53,13 +46,13 @@ function signalPage(call: Call, s: Signal, acv: number | null, renewal: string |
     N.divider(),
     N.paragraph(
       N.rich("Source: ", { italic: true }), N.rich(call.title, { italic: true, link: call.url }),
-      N.rich(`, ${when}. Found by Customer Signals (${config.model}). Add yourself to +1 if this matters to you. Comment to correct it or add context.`, { italic: true })),
+      N.rich(`, ${when}. Found by Customer Signals (${config.model}). Comment to correct it or add context.`, { italic: true })),
   ];
   return { properties, content };
 }
 
-// One Analyzed Calls row, with the context pack in the page body.
-function analyzedCallPage(call: Call, a: Analysis, contextPack: string, promptEdited: string) {
+// One Customer Calls row, with the context pack in the page body.
+function customerCallPage(call: Call, a: Analysis, contextPack: string, promptEdited: string) {
   const properties = {
     Call: N.title(call.title),
     Customer: N.select(call.customer),

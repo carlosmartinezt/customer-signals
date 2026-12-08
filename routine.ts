@@ -34,7 +34,7 @@ async function run(dryRun: boolean, skipMapping: boolean, onlyCallId?: string) {
   const results: Saved[] = [];
 
   for (const { id, pilot } of newCalls) {
-    if (alreadyAnalyzed(id)) log(`Note: ${id} is already in Analyzed Calls. Analyzing it again.`);
+    if (alreadyAnalyzed(id)) log(`Note: ${id} is already in Customer Calls. Analyzing it again.`);
 
     const call = await getCall(id, pilot);
     if (!call) { log(`${id}: skipped (private, internal or no transcript)`); continue; }

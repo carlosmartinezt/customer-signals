@@ -14,7 +14,7 @@ export async function queryDatabase(databaseId: string, filter?: unknown): Promi
   return rows;
 }
 
-// Read a property as a plain value (text, select name, date, number, url).
+// Read a property as a plain value (text, select name, date, number, url, relation IDs).
 export function prop(page: Json, name: string): any {
   const v = page.properties?.[name];
   if (!v) return undefined;
@@ -22,6 +22,7 @@ export function prop(page: Json, name: string): any {
     case "title": case "rich_text": return v[v.type].map((x: Json) => x.plain_text).join("");
     case "select": case "status": return v[v.type]?.name;
     case "date": return v.date?.start;
+    case "relation": return v.relation.map((x: Json) => x.id);
     default: return v[v.type];
   }
 }
@@ -34,6 +35,7 @@ export const status = (name: string) => ({ status: { name } });
 export const date = (iso: string) => ({ date: { start: iso.slice(0, 10) } });
 export const url = (u: string) => ({ url: u });
 export const number = (n: number) => ({ number: n });
+export const relation = (...ids: string[]) => ({ relation: ids.map((id) => ({ id })) });
 
 // Rich text, split into the 2000-character pieces the API allows.
 export function rich(s: string, opts: { link?: string; italic?: boolean } = {}): Json[] {
