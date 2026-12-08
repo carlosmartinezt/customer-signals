@@ -14,26 +14,28 @@ The Notion page **Customer Signals Routine** says when and how the routine runs.
 |                       routine.ts run                        |
 |                                                             |
 |  1. Refresh Customers (Mondays)      --> Salesforce, Slack, |
-|     (steps/step_1_refresh_customers.ts)  Notion             |
+|     (steps/step_1_refresh_customers.ts)  Notion (Customers) |
 |                            |                                |
 |                            v                                |
-|  2. Find new calls & get transcripts --> Salesforce, Notion,|
-|     (steps/step_2_find_new_calls.ts)     Gong               |
+|  2. Find new calls, get transcripts  --> Salesforce, Gong,  |
+|     & create call row in Notion          Notion (Customer   |
+|     (steps/step_2_find_new_calls.ts)     Calls)             |
 |                            |                                |
 |                            v                                |
-|  3. Gather additional context        --> Salesforce, Notion,|
-|     (steps/step_3_gather_context.ts,     Slack, Linear,     |
-|      prompts/step_3a_extract_topics.md,  Claude Sonnet      |
+|  3. Gather context & save context    --> Salesforce, Notion,|
+|     pack to the call page in Notion      Slack, Linear,     |
+|     (steps/step_3_gather_context.ts,     Claude Sonnet      |
+|      prompts/step_3a_extract_topics.md,                     |
 |      prompts/step_3b_gather_additional_context.md)          |
 |                            |                                |
 |                            v                                |
-|  4. Run analysis                     --> Claude Opus        |
-|     (steps/step_4_run_analysis.ts,       (finds & checks    |
-|      prompts/step_4_run_analysis.md)      signals)          |
+|  4. Run analysis & verify quotes     --> Claude Opus        |
+|     (steps/step_4_run_analysis.ts,                          |
+|      prompts/step_4_run_analysis.md)                        |
 |                            |                                |
 |                            v                                |
-|  5. Save signals & call              --> Notion             |
-|     (steps/step_5_save_to_notion.ts)                        |
+|  5. Update call row & save signals   --> Notion (Customer   |
+|     (steps/step_5_save_to_notion.ts)     Calls & Signals)   |
 |                            |                                |
 |                            v                                |
 |  6. Build Slack recap preview        --> prints preview     |
@@ -48,18 +50,67 @@ The Notion page **Customer Signals Routine** says when and how the routine runs.
                             & saves the Slack link in Notion
 ```
 
+## What each step does
+
+### Step 1: Refresh Customers (`steps/step_1_refresh_customers.ts`)
+Runs on Mondays only (unless `--no-customers` is passed, or run directly with `node routine.ts customers`).
+- **Reads**: Notion **Customers** database; Salesforce `Account` (`Type = 'Customer'`) and `Onboarding__c` (`Customer_Slack_Channel_Name__c`); Slack (`conversations.info` and `conversations.list`) to resolve channel names and IDs.
+- **Writes to Notion (Customers)**:
+  - Creates rows for new Customer accounts (and any non-Customer account that has a valid Slack channel).
+  - Updates `Account type`, `ACV`, `ARR`, and `Renewal date` when they change in Salesforce.
+  - Appends newly discovered `Slack channel IDs` and `Slack channels` (never removes existing channels, since some are added by hand).
+  - Updates `Account type` for rows that Salesforce no longer lists as `Customer`.
+
+### Step 2: Find new calls, get transcripts, and create call rows (`steps/step_2_find_new_calls.ts`)
+- **Reads**:
+  - Salesforce `Gong__Gong_Call__c` for active pilots over the last 120 days.
+  - Notion **Customer Calls** to see which Gong call IDs already have `Analyzed at` set (skipped) and which have an unfinished row without `Analyzed at` (reused on retry).
+  - Gong `/v2/calls/extensive` and `/v2/calls/transcript` for each new external, non-private call of 5+ minutes from the last `config.days` days.
+- **Writes locally**: Saves each formatted transcript (`[mm:ss] Speaker: text`) to `/tmp/customer-signals/<run>/<gong id>/transcript.txt`.
+- **Writes to Notion (Customer Calls)**: Creates a new row with `Call`, `Customer`, `Gong call ID`, `Call date`, and `Recording` (or reuses an existing unfinished row if a prior run stopped before Step 5).
+
+### Step 3: Gather additional context and save the context pack (`steps/step_3_gather_context.ts`)
+- **Reads**:
+  - Salesforce `Account` profile and open `Opportunities` for the customer.
+  - Other customer call briefs from the last 120 days (from the Step 2 Salesforce query).
+  - Notion **Customer Signals** and **Customer Calls** for signals already logged for this customer.
+  - Notion **Customers** to look up the customer's `Slack channel IDs`, then Slack (`conversations.info`, `conversations.history`, `conversations.replies`) for the last `config.slackDays` days.
+  - Linear (optional): uses Claude Sonnet (`prompts/step_3a_extract_topics.md`) to extract call topics, then searches Linear issues for those topics.
+- **Summarizes**: Uses Claude Sonnet (`prompts/step_3b_gather_additional_context.md`) to summarize Slack and Linear into JSON, and assembles the markdown context pack.
+- **Writes locally**: Saves `slack.txt` and `context-pack.md` under `/tmp/customer-signals/<run>/<gong id>/`.
+- **Writes to Notion (Customer Calls)**: Writes the **Context pack used** section into the page body of the Customer Calls row created in Step 2 (replacing any previous blocks if retrying an unfinished call).
+
+### Step 4: Run analysis (`steps/step_4_run_analysis.ts`)
+- **Reads**: The context pack and transcript from Steps 2 and 3, plus `prompts/step_4_run_analysis.md`.
+- **Runs LLM**: Sends the context pack and transcript to Claude Opus to extract a call summary and candidate signals.
+- **Verifies quotes**: Checks every evidence quote word for word against the transcript (ignoring case and punctuation). Keeps only signals where every quote matches.
+- **Writes locally**: Saves the full result (including verified and unverified signals) to `/tmp/customer-signals/<run>/<gong id>/analysis.json`. Writes nothing to Notion.
+
+### Step 5: Save analysis results and signals to Notion (`steps/step_5_save_to_notion.ts`)
+- **Writes to Notion (Customer Calls)**: Updates the call row created in Step 2 with `Summary`, `Signals found`, `Signals posted`, `Model`, `Analyzed at`, and `Prompt edited`. Setting `Analyzed at` marks the call as complete so future runs skip it.
+- **Writes to Notion (Customer Signals)**: Creates one row per verified signal (with `Signal`, `Customer`, `Priority`, `Ambiguity`, `Type`, `Model`, `Call` relation, and structured page body with quotes and links).
+
+### Step 6: Build Slack recap preview and post (`steps/step_6_slack_recap.ts`)
+- **During `routine.ts run`**:
+  - Groups saved calls that produced verified signals by customer, sorts signals by priority then ambiguity, and formats one top-level Slack message plus a numbered thread reply per customer.
+  - **Writes locally**: Saves `/tmp/customer-signals/<run>/recap.json` and prints the preview. Posts nothing to Slack.
+- **During `routine.ts post <run folder>` (after user says OK)**:
+  - **Writes to Slack**: Posts each customer's message and thread reply to `config.slackChannel` (`#customer-signals`).
+  - **Writes to Notion (Customer Calls)**: Updates each included call row with the `Slack recap` permalink.
+  - **Writes locally**: Saves `/tmp/customer-signals/<run>/posted.json` so the same run cannot be posted twice.
+
 ## What's where
 
 | File | What it is | Edit it to |
 | --- | --- | --- |
 | `routine.ts` | The main runner. Calls steps 1 through 6 in order. | Change step order or CLI flags |
 | `config.json` | Pilots, models, days to look back, Slack channel, Notion database IDs | Add or switch pilots, change models |
-| `steps/step_1_refresh_customers.ts` | Syncs Salesforce Customer accounts and Slack channels to the Notion **Customers** database | Change how Customers rows are synced |
-| `steps/step_2_find_new_calls.ts` | Finds new external Gong calls (via Salesforce and Notion) and downloads transcripts | Change call filters or transcript formatting |
-| `steps/step_3_gather_context.ts` | Gathers Salesforce, Notion, Slack, and Linear context and builds the context pack | Change what goes into the context pack |
+| `steps/step_1_refresh_customers.ts` | Syncs Salesforce Customer accounts and Slack channels to Notion **Customers** | Change how Customers rows are synced |
+| `steps/step_2_find_new_calls.ts` | Finds new Gong calls, downloads transcripts, creates Notion **Customer Calls** rows | Change call filters, transcript format, or initial call fields |
+| `steps/step_3_gather_context.ts` | Gathers Salesforce, Notion, Slack, and Linear context and writes the context pack to the call page | Change what goes into the context pack |
 | `steps/step_4_run_analysis.ts` | Runs Claude Opus and checks that every evidence quote appears in the transcript | Change quote verification or signal parsing |
-| `steps/step_5_save_to_notion.ts` | Saves the call to **Customer Calls** and each verified signal to **Customer Signals** | Change Notion page fields or layout |
-| `steps/step_6_slack_recap.ts` | Builds the Slack recap preview and posts it after approval | Change Slack message formatting or posting |
+| `steps/step_5_save_to_notion.ts` | Updates **Customer Calls** with analysis results and creates verified **Customer Signals** rows | Change Notion fields or signal page layout |
+| `steps/step_6_slack_recap.ts` | Builds the Slack recap preview, posts it after approval, and saves the Slack link to Notion | Change Slack message formatting or posting |
 | `prompts/step_3a_extract_topics.md` | Picks call topics to search Linear | Change how topics are extracted |
 | `prompts/step_3b_gather_additional_context.md` | Summarizes Slack and Linear into JSON for the context pack | Change how context is summarized |
 | `prompts/step_4_run_analysis.md` | The analysis prompt: what a signal is, priorities, and the JSON output format | Change what counts as a signal or its fields |
@@ -90,6 +141,7 @@ Each run writes to a folder under `/tmp/customer-signals/`: per call, the transc
 
 ## Notes
 
-- New calls come from the Gong data synced to Salesforce (`Gong__Gong_Call__c`), filtered to the pilots' accounts. Only external, non-private calls of 5+ minutes are kept. Calls already in Customer Calls are skipped.
+- New calls come from the Gong data synced to Salesforce (`Gong__Gong_Call__c`), filtered to the pilots' accounts. Only external, non-private calls of 5+ minutes are kept.
+- A call is considered analyzed once `Analyzed at` is set on its **Customer Calls** row. If a run stops after Step 2 or Step 3, the next run reuses that unfinished row instead of creating a duplicate.
 - A signal is saved only when every quote matches the transcript word for word (ignoring case and punctuation).
 - The Customers refresh adds new customers and Slack channels and updates account types, ACV, ARR, and renewal dates. It never removes channels, since some are added by hand.

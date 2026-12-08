@@ -9,9 +9,11 @@
 // Uses Claude Sonnet with two prompts:
 //   - prompts/step_3a_extract_topics.md to pick topics to search in Linear
 //   - prompts/step_3b_gather_additional_context.md to summarize Slack and Linear into JSON
+//
+// Saves the finished context pack into the call's Notion page (created in Step 2).
 
 import { claude, linear, parseJson, salesforce, slack, soqlList } from "../lib/connections.ts";
-import { prop, queryDatabase } from "../lib/notion.ts";
+import * as N from "../lib/notion.ts";
 import {
   config, day, decodeHtml, fmtDay, log, sameAccount, sleep, template, today,
   type Json, type Pilot,
@@ -23,6 +25,17 @@ export type ContextResult = {
   slackHistory: string;
   contextPack: string;
 };
+
+// Writes the context pack into the Customer Calls page body in Notion.
+export async function saveContextPackToNotion(
+  callPageId: string,
+  contextPack: string,
+  dryRun: boolean,
+): Promise<void> {
+  if (dryRun) return;
+  const blocks = [N.heading2("Context pack used"), ...N.markdownBlocks(contextPack)];
+  await N.replacePageBlocks(callPageId, blocks);
+}
 
 export async function gatherContext(call: Call, pilot: Pilot, allCalls: Json[]): Promise<ContextResult> {
   // 1. Customer profile and open opportunities from Salesforce.
@@ -75,21 +88,21 @@ export async function gatherContext(call: Call, pilot: Pilot, allCalls: Json[]):
 
 async function fetchExistingSignals(currentCallId: string, customerName: string) {
   const [notionCalls, notionSignals] = await Promise.all([
-    queryDatabase(config.notion.calls, { property: "Customer", select: { equals: customerName } }),
-    queryDatabase(config.notion.signals, { property: "Customer", select: { equals: customerName } }),
+    N.queryDatabase(config.notion.calls, { property: "Customer", select: { equals: customerName } }),
+    N.queryDatabase(config.notion.signals, { property: "Customer", select: { equals: customerName } }),
   ]);
 
   const callById = new Map(
-    notionCalls.map((c) => [c.id, { gongId: prop(c, "Gong call ID"), date: prop(c, "Call date") }]),
+    notionCalls.map((c) => [c.id, { gongId: N.prop(c, "Gong call ID"), date: N.prop(c, "Call date") }]),
   );
 
   return notionSignals
-    .filter((s) => !(prop(s, "Call") ?? []).some((id: string) => callById.get(id)?.gongId === currentCallId))
+    .filter((s) => !(N.prop(s, "Call") ?? []).some((id: string) => callById.get(id)?.gongId === currentCallId))
     .map((s) => {
-      const linkedDate = (prop(s, "Call") ?? []).map((id: string) => callById.get(id)?.date).find(Boolean);
+      const linkedDate = (N.prop(s, "Call") ?? []).map((id: string) => callById.get(id)?.date).find(Boolean);
       return {
-        priority: prop(s, "Priority") ?? "?",
-        title: prop(s, "Signal") ?? "",
+        priority: N.prop(s, "Priority") ?? "?",
+        title: N.prop(s, "Signal") ?? "",
         date: linkedDate ?? s.created_time?.slice(0, 10) ?? "?",
       };
     });
@@ -97,12 +110,12 @@ async function fetchExistingSignals(currentCallId: string, customerName: string)
 
 // Reads the customer's Slack channels (from the Notion Customers database) with thread replies.
 async function fetchSlackHistory(pilot: Pilot): Promise<string> {
-  const customerRows = await queryDatabase(config.notion.customers, {
+  const customerRows = await N.queryDatabase(config.notion.customers, {
     property: "Salesforce ID",
     rich_text: { contains: pilot.salesforceId.slice(0, 15) },
   });
   const channelIds = customerRows.flatMap((r) =>
-    String(prop(r, "Slack channel IDs") ?? "").split(/[,\s]+/).filter(Boolean),
+    String(N.prop(r, "Slack channel IDs") ?? "").split(/[,\s]+/).filter(Boolean),
   );
   const oldest = String(Math.floor(Date.now() / 1000 - config.slackDays * 86400));
 

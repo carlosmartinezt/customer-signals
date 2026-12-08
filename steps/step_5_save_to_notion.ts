@@ -1,7 +1,8 @@
-// Step 5: Save the call and its verified signals to Notion.
+// Step 5: Save analysis results and verified signals to Notion.
 //
-// Creates one row in Customer Calls (with the context pack in the page body),
-// then creates one row per verified signal in Customer Signals linked to that call.
+// Updates the Customer Calls row created in Step 2 with the call summary, signal counts,
+// model, "Analyzed at" timestamp, and "Prompt edited" date. Then creates one row per
+// verified signal in Customer Signals, linked to that Customer Calls row.
 
 import * as N from "../lib/notion.ts";
 import { config, fmtDay, type Json } from "../lib/util.ts";
@@ -18,23 +19,29 @@ export type Saved = {
 };
 
 export async function saveToNotion(
+  callPageId: string,
   call: Call,
   profile: Json,
   analysis: Analysis,
-  contextPack: string,
   promptEdited: string,
   dryRun: boolean,
 ): Promise<Saved> {
   const acv = profile?.Associated_ACV__c ?? null;
   const renewal = profile?.Renewal_Date__c ?? null;
 
-  // 1. Save the call row in Customer Calls.
-  const callRow = buildCustomerCallPage(call, analysis, contextPack, promptEdited);
-  const callPageId = dryRun
-    ? "dry-run"
-    : (await N.createPage(config.notion.calls, callRow.properties, callRow.content)).id;
+  // 1. Update the Customer Calls row (created in Step 2) with the analysis results.
+  if (!dryRun) {
+    await N.updatePage(callPageId, {
+      Summary: N.text(analysis.call_summary),
+      "Signals found": N.number(analysis.signals.length),
+      "Signals posted": N.number(analysis.verified.length),
+      Model: N.text(config.model),
+      "Analyzed at": N.date(new Date().toISOString()),
+      "Prompt edited": N.date(promptEdited),
+    });
+  }
 
-  // 2. Save each verified signal in Customer Signals, linked to the call row.
+  // 2. Create one row per verified signal in Customer Signals, linked to the call row.
   const saved: Saved = {
     call,
     acv,
@@ -58,25 +65,6 @@ export async function saveToNotion(
   }
 
   return saved;
-}
-
-function buildCustomerCallPage(call: Call, analysis: Analysis, contextPack: string, promptEdited: string) {
-  const properties = {
-    Call: N.title(call.title),
-    Customer: N.select(call.customer),
-    "Gong call ID": N.text(call.id),
-    "Call date": N.date(call.started),
-    Recording: N.url(call.url),
-    Summary: N.text(analysis.call_summary),
-    "Signals found": N.number(analysis.signals.length),
-    "Signals posted": N.number(analysis.verified.length),
-    Model: N.text(config.model),
-    "Analyzed at": N.date(new Date().toISOString()),
-    "Prompt edited": N.date(promptEdited),
-  };
-
-  const content = [N.heading2("Context pack used"), ...N.markdownBlocks(contextPack)];
-  return { properties, content };
 }
 
 function buildSignalPage(call: Call, signal: Signal, callPageId: string) {

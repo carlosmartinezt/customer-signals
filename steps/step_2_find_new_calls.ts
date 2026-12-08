@@ -1,11 +1,12 @@
-// Step 2: Find new calls and get their transcripts.
+// Step 2: Find new calls, get their transcripts, and create each call row in Notion.
 //
-// Reads Gong calls synced to Salesforce for the active pilots, skips calls already in
-// Notion (Customer Calls), and fetches the full metadata and speaker-labeled transcript
-// for each new call from Gong.
+// Reads Gong calls synced to Salesforce for the active pilots, checks Notion (Customer Calls)
+// to skip calls that already have "Analyzed at" set, fetches the full metadata and
+// speaker-labeled transcript from Gong, and creates the Customer Calls row in Notion.
+// If an unfinished row (no "Analyzed at") already exists from an earlier run, it is reused.
 
 import { gong, salesforce, soqlList } from "../lib/connections.ts";
-import { prop, queryDatabase } from "../lib/notion.ts";
+import * as N from "../lib/notion.ts";
 import { config, decodeHtml, sameAccount, type Json, type Pilot } from "../lib/util.ts";
 
 export type Call = {
@@ -27,12 +28,13 @@ export const isCustomerCall = (record: Json) =>
   !record.Gong__Is_Private__c &&
   (record.Gong__Call_Duration_sec__c ?? 0) >= 300;
 
-// Finds new calls in the last `config.days` days that are not yet in Customer Calls.
+// Finds new calls in the last `config.days` days that are not yet analyzed in Customer Calls.
+// A call counts as analyzed once its Customer Calls row has "Analyzed at" set.
 // When `onlyCallId` is passed, returns just that call (even if it is older or already analyzed).
 export async function findNewCalls(pilots: Pilot[], onlyCallId?: string) {
-  const [recentCalls, analyzedIds] = await Promise.all([
+  const [recentCalls, callRows] = await Promise.all([
     fetchRecentCallsFromSalesforce(pilots),
-    fetchAnalyzedCallIdsFromNotion(),
+    fetchExistingCallRowsFromNotion(),
   ]);
 
   const cutoffMs = Date.now() - config.days * 86400e3;
@@ -42,16 +44,21 @@ export async function findNewCalls(pilots: Pilot[], onlyCallId?: string) {
         (c) =>
           isCustomerCall(c) &&
           Date.parse(c.Gong__Call_Start__c) >= cutoffMs &&
-          !analyzedIds.has(c.Gong__Call_ID__c),
+          !callRows.analyzedIds.has(c.Gong__Call_ID__c),
       );
 
   return {
     allCalls: recentCalls,
-    alreadyAnalyzed: (id: string) => analyzedIds.has(id),
-    newCalls: matchedCalls.map((c) => ({
-      id: c.Gong__Call_ID__c as string,
-      pilot: pilots.find((p) => sameAccount(p.salesforceId, c.Gong__Primary_Account__c))!,
-    })),
+    alreadyAnalyzed: (id: string) => callRows.analyzedIds.has(id),
+    newCalls: matchedCalls.map((c) => {
+      const id = c.Gong__Call_ID__c as string;
+      return {
+        id,
+        pilot: pilots.find((p) => sameAccount(p.salesforceId, c.Gong__Primary_Account__c))!,
+        // Reuse an unfinished Customer Calls row if a previous run stopped before Step 5.
+        pendingPageId: callRows.pendingPageByGongId.get(id),
+      };
+    }),
   };
 }
 
@@ -106,6 +113,28 @@ export async function getCall(id: string, pilot: Pilot): Promise<Call | null> {
   };
 }
 
+// Creates the Customer Calls row in Notion with the call's basic details.
+// Reuses `existingPageId` when retrying a call that stopped before Step 5.
+export async function saveCallToNotion(
+  call: Call,
+  dryRun: boolean,
+  existingPageId?: string,
+): Promise<string> {
+  if (dryRun) return "dry-run";
+  if (existingPageId) return existingPageId;
+
+  const properties = {
+    Call: N.title(call.title),
+    Customer: N.select(call.customer),
+    "Gong call ID": N.text(call.id),
+    "Call date": N.date(call.started),
+    Recording: N.url(call.url),
+  };
+
+  const page = await N.createPage(config.notion.calls, properties);
+  return page.id;
+}
+
 // Gong calls with these pilot accounts from the last 120 days, newest first.
 async function fetchRecentCallsFromSalesforce(pilots: Pilot[]): Promise<Json[]> {
   const accountIds = soqlList(pilots.map((p) => p.salesforceId));
@@ -119,10 +148,23 @@ async function fetchRecentCallsFromSalesforce(pilots: Pilot[]): Promise<Json[]> 
   );
 }
 
-// Gong call IDs that are already saved in the Notion Customer Calls database.
-async function fetchAnalyzedCallIdsFromNotion(): Promise<Set<string>> {
-  const rows = await queryDatabase(config.notion.calls);
-  return new Set(rows.map((r) => prop(r, "Gong call ID")));
+// Reads Customer Calls from Notion and separates completed rows from unfinished rows.
+async function fetchExistingCallRowsFromNotion() {
+  const rows = await N.queryDatabase(config.notion.calls);
+  const analyzedIds = new Set<string>();
+  const pendingPageByGongId = new Map<string, string>();
+
+  for (const row of rows) {
+    const gongId = N.prop(row, "Gong call ID");
+    if (!gongId) continue;
+    if (N.prop(row, "Analyzed at")) {
+      analyzedIds.add(gongId);
+    } else if (!pendingPageByGongId.has(gongId)) {
+      pendingPageByGongId.set(gongId, row.id);
+    }
+  }
+
+  return { analyzedIds, pendingPageByGongId };
 }
 
 function formatTimestamp(ms: number) {
