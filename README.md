@@ -1,6 +1,6 @@
 # Customer Signals
 
-Finds new Gong calls with pilot customers, pulls out customer signals with an LLM, saves them in Notion and prepares a Slack recap.
+Finds new Gong calls with enterprise customers (ACV >= `config.minAcv`), pulls out customer signals with an LLM, saves them in Notion, updates the weekly digest, and posts a Slack recap.
 
 The Notion page **Customer Signals Routine** says when and how the routine runs. Everything else lives here.
 
@@ -149,7 +149,7 @@ Each run writes to a folder under `/tmp/customer-signals/`: per call, the transc
 
 ## Notes
 
-- New calls come from the Gong data synced to Salesforce (`Gong__Gong_Call__c`), filtered to the pilots' accounts. Only external, non-private calls of 5+ minutes are kept.
+- New calls come from the Gong data synced to Salesforce (`Gong__Gong_Call__c`), filtered to `Type = 'Customer'` accounts with `Associated_ACV__c >= config.minAcv` (default `$250K`) over the last `config.days` days (default 7). Only external, non-private calls of 5+ minutes are kept.
 - A call is considered analyzed once `Analyzed at` is set on its **Customer Calls** row. If a run stops after Step 2 or Step 3, the next run reuses that unfinished row instead of creating a duplicate.
 - A signal is saved only when every quote matches the transcript word for word (ignoring case and punctuation).
 - The Customers refresh adds new customers and Slack channels and updates account types, ACV, ARR, and renewal dates. It never removes channels, since some are added by hand.
