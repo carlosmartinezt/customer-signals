@@ -10,7 +10,7 @@
 // --no-customers  skips the Monday Customers refresh (--no-mapping also works)
 // --call <id>     analyzes just this call, even if it's old or already analyzed
 
-import { config, day, exists, isMondayInNewYork, load, log, newRunFolder, prompt, save } from "./lib/util.ts";
+import { config, day, exists, isMondayInNewYork, load, log, newRunFolder, save, template } from "./lib/util.ts";
 import { refreshCustomers } from "./steps/step_1_refresh_customers.ts";
 import { findNewCalls, getCall, saveCallToNotion } from "./steps/step_2_find_new_calls.ts";
 import { gatherContext, saveContextPackToNotion } from "./steps/step_3_gather_context.ts";
@@ -35,7 +35,7 @@ async function run(dryRun: boolean, skipCustomers: boolean, onlyCallId?: string)
     throw new Error(`Call ${onlyCallId} not found for any pilot in the last 120 days.`);
   }
 
-  const analysisPrompt = prompt("step_4_run_analysis.md");
+  const analysisPrompt = template("step_4_run_analysis.md");
   const results: Saved[] = [];
 
   for (const { id, pilot, pendingPageId } of newCalls) {
@@ -62,7 +62,7 @@ async function run(dryRun: boolean, skipCustomers: boolean, onlyCallId?: string)
 
     // Step 4: Run analysis. Only signals whose quotes match the transcript are kept.
     log("  analyzing...");
-    const analysis = await runAnalysis(analysisPrompt.text, contextPack, call.transcript);
+    const analysis = await runAnalysis(analysisPrompt, contextPack, call.transcript);
     save(dir, "analysis.json", analysis);
     log(`  ${analysis.signals.length} signals, ${analysis.verified.length} verified. ${analysis.call_summary}`);
     for (const s of analysis.signals) {
@@ -70,7 +70,7 @@ async function run(dryRun: boolean, skipCustomers: boolean, onlyCallId?: string)
     }
 
     // Step 5: Update the Customer Calls row with analysis results and save verified signals to Notion.
-    results.push(await saveToNotion(callPageId, call, profile, analysis, analysisPrompt.edited, dryRun));
+    results.push(await saveToNotion(callPageId, call, profile, analysis, dryRun));
   }
 
   // Step 6: Build the Slack recap preview. Posting waits for the user's OK.

@@ -87,7 +87,7 @@ Runs on Mondays only (unless `--no-customers` is passed, or run directly with `n
 - **Writes locally**: Saves the full result (including verified and unverified signals) to `/tmp/customer-signals/<run>/<gong id>/analysis.json`. Writes nothing to Notion.
 
 ### Step 5: Save analysis results and signals to Notion (`steps/step_5_save_to_notion.ts`)
-- **Writes to Notion (Customer Calls)**: Updates the call row created in Step 2 with `Summary`, `Signals found`, `Signals posted`, `Model`, `Analyzed at`, and `Prompt edited`. Setting `Analyzed at` marks the call as complete so future runs skip it.
+- **Writes to Notion (Customer Calls)**: Updates the call row created in Step 2 with `Summary`, `Signals found`, `Signals posted`, `Model`, and `Analyzed at`. Setting `Analyzed at` marks the call as complete so future runs skip it.
 - **Writes to Notion (Customer Signals)**: Creates one row per verified signal (with `Signal`, `Customer`, `Priority`, `Ambiguity`, `Type`, `Model`, `Call` relation, and structured page body with quotes and links).
 
 ### Step 6: Build Slack recap preview and post (`steps/step_6_slack_recap.ts`)
@@ -115,8 +115,6 @@ Runs on Mondays only (unless `--no-customers` is passed, or run directly with `n
 | `prompts/step_3b_gather_additional_context.md` | Summarizes Slack and Linear into JSON for the context pack | Change how context is summarized |
 | `prompts/step_4_run_analysis.md` | The analysis prompt: what a signal is, priorities, and the JSON output format | Change what counts as a signal or its fields |
 | `lib/` | Low-level helpers: API connectors (`connections.ts`), Notion blocks (`notion.ts`), config/dates (`util.ts`). | |
-
-The date of the last git commit to `prompts/step_4_run_analysis.md` is saved on each Customer Calls row as "Prompt edited".
 
 ## Commands
 

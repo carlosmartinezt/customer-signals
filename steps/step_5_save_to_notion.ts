@@ -1,8 +1,8 @@
 // Step 5: Save analysis results and verified signals to Notion.
 //
 // Updates the Customer Calls row created in Step 2 with the call summary, signal counts,
-// model, "Analyzed at" timestamp, and "Prompt edited" date. Then creates one row per
-// verified signal in Customer Signals, linked to that Customer Calls row.
+// model, and "Analyzed at" timestamp. Then creates one row per verified signal in
+// Customer Signals, linked to that Customer Calls row.
 
 import * as N from "../lib/notion.ts";
 import { config, fmtDay, type Json } from "../lib/util.ts";
@@ -23,7 +23,6 @@ export async function saveToNotion(
   call: Call,
   profile: Json,
   analysis: Analysis,
-  promptEdited: string,
   dryRun: boolean,
 ): Promise<Saved> {
   const acv = profile?.Associated_ACV__c ?? null;
@@ -37,7 +36,6 @@ export async function saveToNotion(
       "Signals posted": N.number(analysis.verified.length),
       Model: N.text(config.model),
       "Analyzed at": N.date(new Date().toISOString()),
-      "Prompt edited": N.date(promptEdited),
     });
   }
 

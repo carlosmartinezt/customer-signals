@@ -1,6 +1,5 @@
 // Small shared helpers: config, dates, files.
 
-import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -24,13 +23,6 @@ export function template(file: string, vars: Record<string, string | number> = {
   let t = fs.readFileSync(path.join(ROOT, "prompts", file), "utf8");
   for (const [k, v] of Object.entries(vars)) t = t.replaceAll(`{${k}}`, String(v));
   return t;
-}
-
-// A prompt file and the date it last changed in git (today if it isn't committed yet).
-export function prompt(file: string): { text: string; edited: string } {
-  let edited = "";
-  try { edited = execFileSync("git", ["log", "-1", "--format=%cI", "--", `prompts/${file}`], { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim(); } catch {}
-  return { text: template(file), edited: edited || new Date().toISOString() };
 }
 
 // Dates
